@@ -3,9 +3,6 @@ name = "recommandation-of-products"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-authors = [
-    { name = "chloe", email = "chloe.makpro@gmail.com" }
-]
 requires-python = ">=3.13"
 dependencies = [
     "ipykernel>=7.4.0",
@@ -16,12 +13,13 @@ dependencies = [
     "seaborn>=0.13.2",
 ]
 
-[project.scripts]
-recommandation-of-products = "recommandation_of_products:main"
-
 [build-system]
 requires = ["uv_build>=0.12.8,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "src"
 
 [dependency-groups]
 dev = [

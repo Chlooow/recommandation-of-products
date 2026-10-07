@@ -2,6 +2,12 @@ data/
 models/
 logs/
 
-.env.example
-
 .venv
+.env
+
+__pycache__/
+*.pyc
+
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/

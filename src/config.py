@@ -4,6 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA_RAW = ROOT / "data" / "raw"
 DATA_INTERIM = ROOT / "data" / "intermediate"
 DATA_PROCESSED = ROOT / "data" / "processed"
+DATA_MODELS = ROOT / "models"
 IMAGES_DIR = ROOT / "data" / "images"
 
 RAW_FILE = DATA_RAW / "produits_cheveux_afro_2026-10-03.xlsx"
