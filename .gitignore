@@ -1,0 +1,5 @@
+data/raw
+models/
+pyproject.toml
+.env.example
+.python-version
