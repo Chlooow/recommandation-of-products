@@ -1,5 +1,7 @@
-data/raw
+data/
 models/
-pyproject.toml
+logs/
+
 .env.example
-.python-version
+
+.venv
