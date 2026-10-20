@@ -7,6 +7,8 @@ DATA_PROCESSED = ROOT / "data" / "processed"
 DATA_MODELS = ROOT / "models"
 IMAGES_DIR = ROOT / "data" / "images"
 
+FIGURES_DIR = ROOT / "reports" / "figures"
+
 RAW_FILE = DATA_RAW / "produits_cheveux_afro_2026-10-03.xlsx"
 SEED = 42
 
