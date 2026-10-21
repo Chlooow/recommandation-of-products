@@ -88,3 +88,22 @@ def plot_category_counts(df, column="category"):
     plt.xlabel(column)
     plt.ylabel("Nombre de produits")
     plt.show()
+
+def plot_color_swatches(colors, n: int = 40, ax=None):
+    """Affiche des pastilles de couleurs (liste de triplets RGB)."""
+    ax = _ax(ax, (10, 2))
+    for i, rgb in enumerate(colors[:n]):
+        ax.add_patch(plt.Rectangle((i, 0), 1, 1, color=[c / 255 for c in rgb]))
+    ax.set(xlim=(0, min(n, len(colors))), ylim=(0, 1))
+    ax.axis("off")
+    return ax
+
+def plot_rate_by(df: pd.DataFrame, group: str, flag: str, min_n: int = 30,
+                 ax: Axes | None = None) -> Axes:
+    """Taux d'une variable booléenne par modalité (modalités de plus de min_n lignes)."""
+    g = df.groupby(group)[flag].agg(n="size", taux="mean").query("n >= @min_n").sort_values("taux")
+    ax = _ax(ax)
+    ax.barh(g.index.astype(str), g["taux"] * 100)
+    ax.set(xlabel=f"% de {flag}", title=f"Taux de {flag} par {group} (n >= {min_n})")
+    return ax
+
