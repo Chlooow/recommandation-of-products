@@ -11,6 +11,8 @@ from src.config import FIGURES_DIR
 sns.set_theme(style="whitegrid")
 
 
+## -------- Pour L'EDA -----------
+
 def _ax(ax: Axes | None, figsize: tuple[int, int] = (8, 5)) -> Axes:
     """Retourne l'axe fourni, ou en crée un."""
     return ax if ax is not None else plt.subplots(figsize=figsize)[1]
@@ -57,12 +59,18 @@ def plot_box_by(df: pd.DataFrame, x: str, y: str, top: int = 10,
 
 
 def plot_crosstab_heatmap(df: pd.DataFrame, row: str, col: str,
-                          normalize: str | None = None, ax: Axes | None = None) -> Axes:
-    """Carte de chaleur du croisement de deux variables catégorielles."""
-    ct = pd.crosstab(df[row], df[col], normalize=normalize)
+                          normalize: str | bool = False, top_rows: int = 15,
+                          ax: Axes | None = None) -> Axes:
+    """Carte de chaleur du croisement de deux variables catégorielles.
+
+    normalize : False (effectifs), "index" (% par ligne), "columns" ou "all".
+    top_rows  : ne garde que les modalités les plus fréquentes de `row`.
+    """
+    keep = df[row].value_counts().head(top_rows).index
+    ct = pd.crosstab(df.loc[df[row].isin(keep), row], df[col], normalize=normalize)
     ax = _ax(ax, (8, 6))
     sns.heatmap(ct, annot=True, fmt=".2f" if normalize else "d", cmap="Blues", ax=ax)
-    ax.set_title(f"{row} x {col}")
+    ax.set_title(f"{row} x {col} ({top_rows} premières modalités de {row})")
     return ax
 
 
@@ -72,3 +80,11 @@ def save_figure(fig: Figure, name: str, dpi: int = 150) -> Path:
     path = FIGURES_DIR / f"{name}.png"
     fig.savefig(path, dpi=dpi, bbox_inches="tight")
     return path
+
+def plot_category_counts(df, column="category"):
+    plt.figure(figsize=(10,5))
+    df[column].value_counts().plot(kind='bar')
+    plt.title(f"Nombre de produits par {column}")
+    plt.xlabel(column)
+    plt.ylabel("Nombre de produits")
+    plt.show()
