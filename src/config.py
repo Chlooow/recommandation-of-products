@@ -9,25 +9,28 @@ IMAGES_DIR = ROOT / "data" / "images"
 
 FIGURES_DIR = ROOT / "reports" / "figures"
 
-RAW_FILE = DATA_RAW / "produits_cheveux_afro_2026-10-03.xlsx"
+RAW_FILE = DATA_RAW / "hair_product_2026.csv"
 SEED = 42
 
-# nom d'origine -> nom de travail
+# nom dans le CSV -> nom de travail
 COLUMNS = {
-    "Nom du produit": "name",
-    "Marque": "brand",
-    "Volume/poids": "volume",
-    "Prix(Euro)": "price",
-    "Prix au litre": "price_per_liter",
-    "Gamme de prix": "price_range",
-    "categorie de produit": "category",
-    "Type de produit": "product_type",
-    "type de cheveux ciblés": "hair_type",
-    "promo": "promo",
-    "disponibilité": "availability",
-    "note_client": "rating",
+    "name": "name",
+    "brand": "brand",
+    "price": "price",
+    "price_range": "price_range",
+    "Category1_product": "category_1",
+    "Category2_product": "category_2",
+    "Category3_product": "category_3",
+    "hair_texture": "hair_texture",
+    "hair_needs": "hair_needs",
     "product_url": "product_url",
     "image_url": "image_url",
     "description": "description",
-    "date_scraping": "scraping_date",
 }
+
+# valeurs attendues (utilisées pour valider le chargement)
+PRICE_RANGES = ("affordable", "mid-range", "luxury")
+
+# hair_texture et hair_needs peuvent contenir plusieurs valeurs : "Kinky; Curly"
+MULTI_VALUE_COLUMNS = ("hair_texture", "hair_needs")
+MULTI_VALUE_SEP = ";"
