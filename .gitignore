@@ -2,6 +2,9 @@ data/
 models/
 logs/
 
+reports/figures/old_figure/
+notebooks/archives/
+
 .venv
 .env
 

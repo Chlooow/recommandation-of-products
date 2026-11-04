@@ -34,3 +34,4 @@ PRICE_RANGES = ("affordable", "mid-range", "luxury")
 # hair_texture et hair_needs peuvent contenir plusieurs valeurs : "Kinky; Curly"
 MULTI_VALUE_COLUMNS = ("hair_texture", "hair_needs")
 MULTI_VALUE_SEP = ";"
+
