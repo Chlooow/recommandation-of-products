@@ -35,3 +35,5 @@ PRICE_RANGES = ("affordable", "mid-range", "luxury")
 MULTI_VALUE_COLUMNS = ("hair_texture", "hair_needs")
 MULTI_VALUE_SEP = ";"
 
+IMAGE_CACHE_SIZE = 256  # côté (px) des images carrées mises en cache sur disque
+MODEL_INPUT_SIZE = 224  # côté (px) attendu par ResNet, EfficientNet-B0 et CLIP ViT-B/32

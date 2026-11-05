@@ -6,6 +6,8 @@ import seaborn as sns
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from src.config import FIGURES_DIR
+from collections.abc import Sequence
+from PIL import Image
 
 __all__ = [
     "plot_box_by",
@@ -15,6 +17,7 @@ __all__ = [
     "plot_missing",
     "plot_rate_by",
     "plot_top_counts",
+    "plot_image_grid",
     "save_figure",
 ]
 
@@ -138,6 +141,28 @@ def plot_rate_by(
     ax.barh(stats.index.astype(str), stats["taux"] * 100)
     ax.set(xlabel=f"% de {flag}", title=f"Taux de {flag} par {group} (n >= {min_n})")
     return ax
+
+def plot_image_grid(
+    paths: Sequence[Path | str],
+    titles: Sequence[str] | None = None,
+    n_cols: int = 4,
+    cell_size: float = 2.5,
+) -> Figure:
+    """Affiche des images en grille, avec un titre optionnel au-dessus de chacune."""
+    if not paths:
+        raise ValueError("Aucune image à afficher.")
+    n_rows = -(-len(paths) // n_cols)  # division entière par excès
+    fig, axes = plt.subplots(
+        n_rows, n_cols, figsize=(cell_size * n_cols, cell_size * n_rows), squeeze=False
+    )
+    for i, ax in enumerate(axes.ravel()):
+        ax.axis("off")
+        if i < len(paths):
+            ax.imshow(Image.open(paths[i]))
+            if titles is not None:
+                ax.set_title(titles[i], fontsize=8)
+    fig.tight_layout()
+    return fig
  
  
 def save_figure(fig: Figure, name: str, dpi: int = 150) -> Path:
