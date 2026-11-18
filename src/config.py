@@ -12,6 +12,8 @@ FIGURES_DIR = ROOT / "reports" / "figures"
 RAW_FILE = DATA_RAW / "hair_product_2026.csv"
 SEED = 42
 
+# EMBEDDINGS_DIR = DATA_PROCESSED / "embeddings"
+
 # nom dans le CSV -> nom de travail
 COLUMNS = {
     "name": "name",
