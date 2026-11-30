@@ -22,10 +22,10 @@ CLIP_MODEL_NAME = "openai/clip-vit-base-patch32"
 
 # nom -> (constructeur, poids par défaut, attribut de la tête de classification à retirer)
 _TORCHVISION_MODELS = {
-    "resnet50": (models.resnet50, models.ResNet50_Weights.DEFAULT, "fc"),
+    "resnet50": (models.resnet50, models.ResNet50_Weights.IMAGENET1K_V1, "fc"),
     "efficientnet_b0": (
         models.efficientnet_b0,
-        models.EfficientNet_B0_Weights.DEFAULT,
+        models.EfficientNet_B0_Weights.IMAGENET1K_V1,
         "classifier",
     ),
 }

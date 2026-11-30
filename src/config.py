@@ -12,7 +12,26 @@ FIGURES_DIR = ROOT / "reports" / "figures"
 RAW_FILE = DATA_RAW / "hair_product_2026.csv"
 SEED = 42
 
-# EMBEDDINGS_DIR = DATA_PROCESSED / "embeddings"
+# ------------DESCRIPTEURS DES IMAGES
+# split train / val / test
+SPLIT_RATIOS = (0.70, 0.15, 0.15)  # train, val, test
+MIN_CLASS_SIZE = 30                # groupes minimum pour qu'une classe soit apprise et évaluée
+EXCLUDED_LABELS = ("Unclassified",)
+SPLIT_FILE = DATA_INTERIM / "split.csv"
+
+# CNN from scratch (partie 2, deep learning)
+SCRATCH_IMAGE_SIZE = 128   # côté (px) des images en entrée du réseau
+SCRATCH_EMBED_DIM = 128    # dimension de l'embedding (couche avant le classifieur)
+SCRATCH_BATCH_SIZE = 64
+SCRATCH_EPOCHS = 60
+SCRATCH_LR = 1e-3
+SCRATCH_WEIGHT_DECAY = 1e-4
+SCRATCH_DROPOUT = 0.3
+SCRATCH_PATIENCE = 10      # epochs sans gain de macro-F1 (validation) avant l'arrêt anticipé
+SCRATCH_NUM_WORKERS = 0    # 0 : sûr sous Windows ; 2 est possible sur Colab
+SCRATCH_CHECKPOINT_DIR = DATA_MODELS / "scratch"
+
+EMBEDDINGS_DIR = DATA_PROCESSED / "embeddings"
 
 # nom dans le CSV -> nom de travail
 COLUMNS = {
