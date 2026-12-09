@@ -7,6 +7,7 @@ DATA_PROCESSED = ROOT / "data" / "processed"
 DATA_MODELS = ROOT / "models"
 IMAGES_DIR = ROOT / "data" / "images"
 
+REPORTS_DIR = ROOT / "reports"
 FIGURES_DIR = ROOT / "reports" / "figures"
 
 RAW_FILE = DATA_RAW / "hair_product_2026.csv"
@@ -32,6 +33,20 @@ SCRATCH_NUM_WORKERS = 0    # 0 : sûr sous Windows ; 2 est possible sur Colab
 SCRATCH_CHECKPOINT_DIR = DATA_MODELS / "scratch"
 
 EMBEDDINGS_DIR = DATA_PROCESSED / "embeddings"
+
+# fine-tuning
+# PROBE_C_GRID = (0.1, 1.0, 10.0, 100.0)
+PROBE_C_GRID = (0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0)
+FINETUNE_UNFREEZE = ("layer4",)   # blocs de ResNet50 dégelés (en plus de la tête)
+FINETUNE_BATCH_SIZE = 32
+FINETUNE_EPOCHS = 15
+FINETUNE_LR_HEAD = 1e-3           # tête neuve : apprentissage rapide
+FINETUNE_LR_BACKBONE = 1e-4       # layer4 pré-entraîné : modifié doucement
+FINETUNE_WEIGHT_DECAY = 1e-4
+FINETUNE_DROPOUT = 0.3
+FINETUNE_PATIENCE = 5             # epochs sans gain de macro-F1 (validation) avant l'arrêt
+FINETUNE_NUM_WORKERS = 0          # 0 : sûr sous Windows
+FINETUNE_CHECKPOINT_DIR = DATA_MODELS / "finetune"
 
 # nom dans le CSV -> nom de travail
 COLUMNS = {
