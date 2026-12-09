@@ -37,6 +37,7 @@ __all__ = [
     "pair_percentiles",
     "per_class_separation",
     "pick_queries",
+    "precision_at_k",
 ]
 
 logger = logging.getLogger(__name__)
@@ -329,6 +330,69 @@ def pair_percentiles(
                     "paire": f"{a}-{b}",
                     "similarite": value,
                     "percentile": float((reference < value).mean() * 100),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def precision_at_k(
+    embeddings: Mapping[str, np.ndarray],
+    aligned: pd.DataFrame,
+    *,
+    k: int = 5,
+    seed: int,
+    population: str = "val",
+    variants: Sequence[str] = VARIANTS,
+    n_boot: int = 1000,
+) -> pd.DataFrame:
+    """Précision@k : part des k plus proches voisins de même classe, moyennée sur la population.
+
+    Chaque image de la population sert de requête ; ses voisins sont cherchés dans la même
+    population, en excluant les images du même groupe (variantes du même produit).
+    `hasard` = précision attendue d'un tirage aléatoire (part moyenne de la classe de la requête
+    dans l'ensemble des candidats) ; `gain` = precision / hasard. L'intervalle à 95 % est un
+    bootstrap sur les images requêtes.
+    """
+    unknown = set(variants) - set(VARIANTS)
+    if unknown:
+        raise ValueError(f"Variantes inconnues : {sorted(unknown)} (choix : {VARIANTS})")
+    _check_inputs(embeddings, aligned)
+    mask, labels, groups = _population(aligned, population)
+    train_mask = (aligned["split"] == "train").to_numpy()
+    same_group = groups[:, None] == groups[None, :]
+    same_class = labels[:, None] == labels[None, :]
+    candidates = ~same_group
+    n_candidates = candidates.sum(axis=1)
+    if (n_candidates < k).any():
+        raise ValueError(f"Moins de {k} candidats pour certaines requêtes")
+    chance = float(((same_class & candidates).sum(axis=1) / n_candidates).mean())
+
+    rows = []
+    for name, matrix in embeddings.items():
+        for variant in variants:
+            x = matrix if variant == "raw" else center_embeddings(matrix, train_mask)
+            similarity = x[mask] @ x[mask].T
+            similarity[~candidates] = -np.inf
+            top = np.argsort(-similarity, axis=1, kind="stable")[:, :k]
+            per_query = np.take_along_axis(same_class, top, axis=1).mean(axis=1)
+            rng = np.random.default_rng(seed)
+            boots = [
+                per_query[rng.integers(0, len(per_query), len(per_query))].mean()
+                for _ in range(n_boot)
+            ]
+            low, high = np.quantile(boots, CI_LEVEL) if n_boot else (np.nan, np.nan)
+            value = float(per_query.mean())
+            rows.append(
+                {
+                    "descripteur": name,
+                    "variante": variant,
+                    "k": k,
+                    "n_requetes": len(per_query),
+                    "precision": value,
+                    "p_lo": float(low),
+                    "p_hi": float(high),
+                    "hasard": chance,
+                    "gain": value / chance,
                 }
             )
     return pd.DataFrame(rows)
