@@ -26,6 +26,7 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 import pandas as pd
+from scipy import sparse
 from sklearn.metrics import roc_auc_score
 
 from src.partie2.base import l2_normalize
@@ -37,6 +38,8 @@ __all__ = [
     "pair_percentiles",
     "per_class_separation",
     "pick_queries",
+    "precision_at_k",
+    "project_2d",
 ]
 
 logger = logging.getLogger(__name__)
@@ -54,12 +57,31 @@ def center_embeddings(embeddings: np.ndarray, fit_mask: np.ndarray) -> np.ndarra
     return l2_normalize(embeddings - embeddings[fit_mask].mean(axis=0))
 
 
+def _rows(
+    matrix: np.ndarray | sparse.spmatrix,
+    rows: np.ndarray,
+    *,
+    centered: bool,
+    train_mask: np.ndarray,
+) -> np.ndarray:
+    """Lignes `rows` en dense, centrées sur le train si demandé.
+
+    Une matrice creuse (TF-IDF) n'est jamais centrée : le centrage détruirait la parcimonie.
+    """
+    if sparse.issparse(matrix):
+        if centered:
+            raise ValueError("Matrice creuse : seule la variante « raw » est possible")
+        return matrix[rows].toarray()
+    x = center_embeddings(matrix, train_mask) if centered else matrix
+    return x[rows]
+
+
 def _check_inputs(embeddings: Mapping[str, np.ndarray], aligned: pd.DataFrame) -> None:
     missing = [c for c in REQUIRED_COLUMNS if c not in aligned.columns]
     if missing:
         raise ValueError(f"Colonnes manquantes dans `aligned` : {missing}")
     for name, matrix in embeddings.items():
-        if len(matrix) != len(aligned):
+        if matrix.shape[0] != len(aligned):
             raise ValueError(f"« {name} » et `aligned` n'ont pas la même longueur")
 
 
@@ -152,8 +174,7 @@ def compare_descriptors(
     rows = []
     for name, matrix in embeddings.items():
         for variant in variants:
-            x = matrix if variant == "raw" else center_embeddings(matrix, train_mask)
-            x_pop = x[mask]
+            x_pop = _rows(matrix, mask, centered=variant != "raw", train_mask=train_mask)
             similarity = x_pop @ x_pop.T
             auc_lo, auc_hi = (
                 _bootstrap_auc(similarity, labels, groups, n_boot, seed)
@@ -200,8 +221,7 @@ def per_class_separation(
     rows = []
     for name, matrix in embeddings.items():
         for variant in variants:
-            x = matrix if variant == "raw" else center_embeddings(matrix, train_mask)
-            x_pop = x[mask]
+            x_pop = _rows(matrix, mask, centered=variant != "raw", train_mask=train_mask)
             similarity = x_pop @ x_pop.T
             for code, label in enumerate(names):
                 inside = np.flatnonzero(labels == code)
@@ -271,17 +291,16 @@ def nearest_neighbors(
     Les images du même groupe que la requête (variantes du même produit) sont exclues : elles
     seraient des voisins triviaux. Colonnes : rang, index, similarite, classe, meme_classe.
     """
-    if len(embeddings) != len(aligned):
+    if embeddings.shape[0] != len(aligned):
         raise ValueError("`embeddings` et `aligned` n'ont pas la même longueur")
-    x = (
-        center_embeddings(embeddings, (aligned["split"] == "train").to_numpy())
-        if centered
-        else (embeddings)
-    )
+    train_mask = (aligned["split"] == "train").to_numpy()
     same_group = (aligned["group_id"] == aligned["group_id"].iloc[query]).to_numpy()
     pool = ((aligned["split"] == population) & aligned["trainable"]).to_numpy() & ~same_group
     positions = np.flatnonzero(pool)
-    sims = x[positions] @ x[query]
+    sims = (
+        _rows(embeddings, positions, centered=centered, train_mask=train_mask)
+        @ _rows(embeddings, np.array([query]), centered=centered, train_mask=train_mask)[0]
+    )
     top = np.argsort(-sims, kind="stable")[:k]
     labels = aligned["label"].to_numpy()
     return pd.DataFrame(
@@ -315,14 +334,14 @@ def pair_percentiles(
     train_mask = (aligned["split"] == "train").to_numpy()
     rows = []
     for name, matrix in embeddings.items():
-        x = center_embeddings(matrix, train_mask) if centered else matrix
-        x_pool = x[pool]
+        x_pool = _rows(matrix, pool, centered=centered, train_mask=train_mask)
         similarity = x_pool @ x_pool.T
         i, j = np.triu_indices(len(x_pool), k=1)
         keep = groups[pool][i] != groups[pool][j]
         reference = similarity[i[keep], j[keep]]
         for a, b in pairs:
-            value = float(x[a] @ x[b])
+            pair = _rows(matrix, np.array([a, b]), centered=centered, train_mask=train_mask)
+            value = float(pair[0] @ pair[1])
             rows.append(
                 {
                     "descripteur": name,
@@ -332,3 +351,137 @@ def pair_percentiles(
                 }
             )
     return pd.DataFrame(rows)
+
+
+def precision_at_k(
+    embeddings: Mapping[str, np.ndarray],
+    aligned: pd.DataFrame,
+    *,
+    k: int = 5,
+    seed: int,
+    population: str = "val",
+    variants: Sequence[str] = VARIANTS,
+    n_boot: int = 1000,
+) -> pd.DataFrame:
+    """Précision@k : part des k plus proches voisins de même classe, moyennée sur la population.
+
+    Chaque image de la population sert de requête ; ses voisins sont cherchés dans la même
+    population, en excluant les images du même groupe (variantes du même produit).
+    `hasard` = précision attendue d'un tirage aléatoire (part moyenne de la classe de la requête
+    dans l'ensemble des candidats) ; `gain` = precision / hasard. L'intervalle à 95 % est un
+    bootstrap sur les images requêtes.
+    """
+    unknown = set(variants) - set(VARIANTS)
+    if unknown:
+        raise ValueError(f"Variantes inconnues : {sorted(unknown)} (choix : {VARIANTS})")
+    _check_inputs(embeddings, aligned)
+    mask, labels, groups = _population(aligned, population)
+    train_mask = (aligned["split"] == "train").to_numpy()
+    same_group = groups[:, None] == groups[None, :]
+    same_class = labels[:, None] == labels[None, :]
+    candidates = ~same_group
+    n_candidates = candidates.sum(axis=1)
+    if (n_candidates < k).any():
+        raise ValueError(f"Moins de {k} candidats pour certaines requêtes")
+    chance = float(((same_class & candidates).sum(axis=1) / n_candidates).mean())
+
+    rows = []
+    for name, matrix in embeddings.items():
+        for variant in variants:
+            x_pop = _rows(matrix, mask, centered=variant != "raw", train_mask=train_mask)
+            similarity = x_pop @ x_pop.T
+            similarity[~candidates] = -np.inf
+            top = np.argsort(-similarity, axis=1, kind="stable")[:, :k]
+            per_query = np.take_along_axis(same_class, top, axis=1).mean(axis=1)
+            rng = np.random.default_rng(seed)
+            boots = [
+                per_query[rng.integers(0, len(per_query), len(per_query))].mean()
+                for _ in range(n_boot)
+            ]
+            low, high = np.quantile(boots, CI_LEVEL) if n_boot else (np.nan, np.nan)
+            value = float(per_query.mean())
+            rows.append(
+                {
+                    "descripteur": name,
+                    "variante": variant,
+                    "k": k,
+                    "n_requetes": len(per_query),
+                    "precision": value,
+                    "p_lo": float(low),
+                    "p_hi": float(high),
+                    "hasard": chance,
+                    "gain": value / chance,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+# --------------------------------------------------------------------------- projection 2D
+
+PROJECTION_METHODS = ("tsne", "umap")
+
+
+def project_2d(
+    embeddings: np.ndarray,
+    aligned: pd.DataFrame,
+    *,
+    seed: int,
+    method: str = "tsne",
+    population: str = "val",
+    centered: bool = True,
+    perplexity: float = 30.0,
+    n_neighbors: int = 15,
+    min_dist: float = 0.1,
+) -> pd.DataFrame:
+    """Projette en 2D les embeddings d'une population (t-SNE ou UMAP, métrique cosinus).
+
+    Une seule image par groupe (variantes d'un même produit) est gardée : sinon les quasi-doublons
+    forment de faux petits amas de même classe. Colonnes : index (position dans `aligned`),
+    classe, x, y. La projection est non supervisée mais sert à ILLUSTRER : seules les distances
+    locales ont un sens, ni la distance entre amas ni leur taille ne sont interprétables.
+    """
+    if method not in PROJECTION_METHODS:
+        raise ValueError(f"Méthode inconnue : {method} (choix : {PROJECTION_METHODS})")
+    if embeddings.shape[0] != len(aligned):
+        raise ValueError("`embeddings` et `aligned` n'ont pas la même longueur")
+    mask = ((aligned["split"] == population) & aligned["trainable"]).to_numpy()
+    positions = np.flatnonzero(mask)
+    if len(positions) < 5:
+        raise ValueError(f"Trop peu d'images dans « {population} » pour une projection")
+    first_of_group = ~aligned.loc[mask, "group_id"].duplicated().to_numpy()
+    positions = positions[first_of_group]
+    points = _rows(
+        embeddings, positions, centered=centered,
+        train_mask=(aligned["split"] == "train").to_numpy(),
+    )  # fmt: skip
+
+    if method == "tsne":
+        from sklearn.manifold import TSNE
+
+        coords = TSNE(
+            n_components=2,
+            metric="cosine",
+            init="pca",
+            perplexity=min(perplexity, (len(points) - 1) / 3),
+            random_state=seed,
+        ).fit_transform(points)
+    else:
+        try:
+            import umap
+        except ImportError as error:  # dépendance optionnelle
+            raise ImportError("UMAP absent : `uv add umap-learn`") from error
+        coords = umap.UMAP(
+            n_components=2,
+            metric="cosine",
+            n_neighbors=min(n_neighbors, len(points) - 1),
+            min_dist=min_dist,
+            random_state=seed,
+        ).fit_transform(points)
+    return pd.DataFrame(
+        {
+            "index": positions,
+            "classe": aligned["label"].to_numpy()[positions],
+            "x": coords[:, 0],
+            "y": coords[:, 1],
+        }
+    )

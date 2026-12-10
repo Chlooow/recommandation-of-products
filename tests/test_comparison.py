@@ -192,3 +192,48 @@ def test_pair_percentile_orders_close_above_far_pair():
     out = comparison.pair_percentiles({"x": x}, aligned, [same, diff])
     assert out.loc[0, "percentile"] > out.loc[1, "percentile"]
     assert out["percentile"].between(0, 100).all()
+
+
+def test_precision_at_k_good_descriptor_beats_chance_and_noise_is_near_it():
+    aligned = _aligned(n_per_class=60)
+    out = comparison.precision_at_k(
+        {"good": _separated(aligned), "noise": _random(aligned)},
+        aligned,
+        k=5,
+        seed=0,
+        variants=("raw",),
+        n_boot=50,
+    ).set_index("descripteur")
+    assert out.loc["good", "precision"] > 0.9
+    assert abs(out.loc["noise", "gain"] - 1.0) < 0.25
+    assert out.loc["good", "hasard"] == pytest.approx(1 / 3, abs=0.05)
+    assert out.loc["good", "p_lo"] <= out.loc["good", "precision"] <= out.loc["good", "p_hi"]
+
+
+def test_precision_at_k_ignores_same_group_duplicates():
+    n_groups, copies = 30, 3
+    labels = np.repeat(["a", "b"], n_groups // 2 * copies)
+    groups = np.repeat(np.arange(n_groups), copies)
+    base = np.random.default_rng(4).normal(size=(n_groups, 8))
+    x = _normalize(np.repeat(base, copies, axis=0))
+    aligned = pd.DataFrame({"split": "val", "label": labels, "trainable": True, "group_id": groups})
+    out = comparison.precision_at_k(
+        {"dup": x}, aligned, k=3, seed=0, variants=("raw",), n_boot=0
+    ).iloc[0]
+    assert out["gain"] < 1.5  # sans exclusion, les 2 doublons donneraient un gain ~ 2
+
+
+def test_project_2d_one_per_group_val_only_reproducible_and_validates():
+    aligned = _aligned(n_per_class=40)
+    aligned.loc[:5, "group_id"] = 0  # 6 images d'un même produit
+    x = _separated(aligned)
+    first = comparison.project_2d(x, aligned, seed=0, method="tsne")
+    second = comparison.project_2d(x, aligned, seed=0, method="tsne")
+    assert first.equals(second)
+    assert set(first.columns) == {"index", "classe", "x", "y"}
+    assert (aligned.loc[first["index"], "split"] == "val").all()
+    assert not aligned.loc[first["index"], "group_id"].duplicated().any()
+    with pytest.raises(ValueError, match="Méthode inconnue"):
+        comparison.project_2d(x, aligned, seed=0, method="pca")
+    with pytest.raises(ValueError, match="Trop peu"):
+        comparison.project_2d(x, aligned, seed=0, population="test")
