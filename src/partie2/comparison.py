@@ -1,22 +1,4 @@
 """Comparaison des descripteurs : cohérence intra-classe et séparation inter-classe.
-
-Pour chaque descripteur, on regarde si deux produits de MÊME catégorie (`category_2`) sont plus
-proches que deux produits de catégories DIFFÉRENTES. Deux mesures :
-
-- distances cosinus moyennes intra-classe et inter-classe (descriptif : leur échelle dépend du
-  descripteur, donc elles ne se comparent pas d'un descripteur à l'autre) ;
-- AUC de séparation : probabilité qu'une paire de même classe soit plus similaire qu'une paire
-  de classes différentes. 0,5 = hasard, 1 = séparation parfaite. Elle ne dépend pas de l'échelle
-  des similarités, donc elle permet de classer les descripteurs.
-
-Règles de validité :
-- les paires de variantes d'un même produit (même `group_id`) sont exclues, sinon la cohérence
-  intra-classe est gonflée par des quasi-doublons ;
-- la population est un split précis (validation par défaut) : le CNN scratch et le ResNet50
-  fine-tuné ont vu les étiquettes du train, seule la validation est équitable pour tous. Elle a
-  servi à choisir le meilleur epoch de ces deux modèles : leurs scores restent légèrement
-  optimistes. Le test n'est pas lu ici ;
-- la variante « centrée » soustrait la moyenne calculée sur les images de TRAIN uniquement.
 """
 
 from __future__ import annotations
@@ -285,11 +267,14 @@ def nearest_neighbors(
     k: int = 5,
     population: str = "val",
     centered: bool = False,
+    one_per_group: bool = False,
 ) -> pd.DataFrame:
     """k plus proches voisins de l'image `query` parmi la population (cosinus).
 
     Les images du même groupe que la requête (variantes du même produit) sont exclues : elles
-    seraient des voisins triviaux. Colonnes : rang, index, similarite, classe, meme_classe.
+    seraient des voisins triviaux. Si `one_per_group`, chaque groupe (produit) n'apparaît qu'une
+    fois, par son image la plus proche : sans cela, un produit à plusieurs variantes occupe
+    plusieurs places du top-k. Colonnes : rang, index, similarite, classe, meme_classe.
     """
     if embeddings.shape[0] != len(aligned):
         raise ValueError("`embeddings` et `aligned` n'ont pas la même longueur")
@@ -301,7 +286,11 @@ def nearest_neighbors(
         _rows(embeddings, positions, centered=centered, train_mask=train_mask)
         @ _rows(embeddings, np.array([query]), centered=centered, train_mask=train_mask)[0]
     )
-    top = np.argsort(-sims, kind="stable")[:k]
+    order = np.argsort(-sims, kind="stable")
+    if one_per_group:
+        _, first = np.unique(aligned["group_id"].to_numpy()[positions][order], return_index=True)
+        order = order[np.sort(first)]
+    top = order[:k]
     labels = aligned["label"].to_numpy()
     return pd.DataFrame(
         {
@@ -353,6 +342,14 @@ def pair_percentiles(
     return pd.DataFrame(rows)
 
 
+def _top_distinct_groups(similarity_row: np.ndarray, groups: np.ndarray, k: int) -> np.ndarray:
+    """Positions des k meilleurs candidats, un seul par groupe (le plus similaire)."""
+    order = np.argsort(-similarity_row, kind="stable")
+    order = order[np.isfinite(similarity_row[order])]  # écarte les exclus (-inf)
+    _, first = np.unique(groups[order], return_index=True)
+    return order[np.sort(first)][:k]
+
+
 def precision_at_k(
     embeddings: Mapping[str, np.ndarray],
     aligned: pd.DataFrame,
@@ -362,8 +359,12 @@ def precision_at_k(
     population: str = "val",
     variants: Sequence[str] = VARIANTS,
     n_boot: int = 1000,
+    one_per_group: bool = False,
 ) -> pd.DataFrame:
     """Précision@k : part des k plus proches voisins de même classe, moyennée sur la population.
+
+    Si `one_per_group`, les k voisins sont k produits (groupes) distincts, chacun représenté par
+    son image la plus proche ; le hasard est alors calculé sur les groupes candidats.
 
     Chaque image de la population sert de requête ; ses voisins sont cherchés dans la même
     population, en excluant les images du même groupe (variantes du même produit).
@@ -383,7 +384,16 @@ def precision_at_k(
     n_candidates = candidates.sum(axis=1)
     if (n_candidates < k).any():
         raise ValueError(f"Moins de {k} candidats pour certaines requêtes")
-    chance = float(((same_class & candidates).sum(axis=1) / n_candidates).mean())
+    if one_per_group:
+        group_label = pd.Series(labels).groupby(groups).first().to_numpy()
+        n_groups = len(group_label)
+        if n_groups - 1 < k:
+            raise ValueError(f"Moins de {k} groupes candidats")
+        per_label = np.bincount(group_label)
+        own = (group_label[groups] == labels).astype(int)
+        chance = float(((per_label[labels] - own) / (n_groups - 1)).mean())
+    else:
+        chance = float(((same_class & candidates).sum(axis=1) / n_candidates).mean())
 
     rows = []
     for name, matrix in embeddings.items():
@@ -391,8 +401,16 @@ def precision_at_k(
             x_pop = _rows(matrix, mask, centered=variant != "raw", train_mask=train_mask)
             similarity = x_pop @ x_pop.T
             similarity[~candidates] = -np.inf
-            top = np.argsort(-similarity, axis=1, kind="stable")[:, :k]
-            per_query = np.take_along_axis(same_class, top, axis=1).mean(axis=1)
+            if one_per_group:
+                per_query = np.array(
+                    [
+                        same_class[i, _top_distinct_groups(similarity[i], groups, k)].mean()
+                        for i in range(len(similarity))
+                    ]
+                )
+            else:
+                top = np.argsort(-similarity, axis=1, kind="stable")[:, :k]
+                per_query = np.take_along_axis(same_class, top, axis=1).mean(axis=1)
             rng = np.random.default_rng(seed)
             boots = [
                 per_query[rng.integers(0, len(per_query), len(per_query))].mean()
@@ -405,6 +423,7 @@ def precision_at_k(
                     "descripteur": name,
                     "variante": variant,
                     "k": k,
+                    "un_par_groupe": one_per_group,
                     "n_requetes": len(per_query),
                     "precision": value,
                     "p_lo": float(low),

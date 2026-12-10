@@ -313,12 +313,14 @@ def plot_neighbor_grid(
     k: int = 5,
     centered: bool = True,
     population: str = "val",
+    one_per_group: bool = True,
     cell_size: float = 2.0,
 ) -> Figure:
     """Une ligne par descripteur : la requête puis ses k voisins (validation, variantes exclues).
 
-    Chaque voisin porte ✓ (même classe que la requête) ou ✗ (classe différente), avec sa
-    similarité cosinus ; la classe est écrite sous l'image.
+    Chaque voisin porte « = classe » (même classe que la requête) ou « ≠ classe », avec sa
+    similarité cosinus ; la classe est écrite sous l'image. Si `one_per_group`, un produit
+    (groupe de variantes) n'apparaît qu'une fois.
     """
     if len(paths) != len(aligned):
         raise ValueError("`paths` et `aligned` n'ont pas la même longueur")
@@ -331,13 +333,14 @@ def plot_neighbor_grid(
     )
     for row, name in zip(axes, descriptors, strict=True):
         found = nearest_neighbors(
-            embeddings[name], aligned, query, k=k, population=population, centered=centered
-        )
+            embeddings[name], aligned, query, k=k, population=population, centered=centered,
+            one_per_group=one_per_group,
+        )  # fmt: skip
         shown = [(query, f"{name}\nrequête : {labels[query]}", None)]
         shown += [
             (
                 r.index,
-                f"{'✓' if r.meme_classe else '✗'} sim {r.similarite:.2f}\n{r.classe}",
+                f"{'=' if r.meme_classe else '≠'} classe  sim {r.similarite:.2f}\n{r.classe}",
                 bool(r.meme_classe),
             )
             for r in found.itertuples()

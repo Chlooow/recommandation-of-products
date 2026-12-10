@@ -237,3 +237,27 @@ def test_project_2d_one_per_group_val_only_reproducible_and_validates():
         comparison.project_2d(x, aligned, seed=0, method="pca")
     with pytest.raises(ValueError, match="Trop peu"):
         comparison.project_2d(x, aligned, seed=0, population="test")
+
+
+def test_one_per_group_gives_distinct_products_and_matches_default_for_singletons():
+    n_groups, copies = 30, 3
+    groups = np.repeat(np.arange(n_groups), copies)
+    labels = np.repeat(np.tile(["a", "b", "c"], n_groups // 3), copies)
+    base = np.random.default_rng(6).normal(size=(n_groups, 8))
+    x = _normalize(np.repeat(base, copies, axis=0) + 0.01)
+    aligned = pd.DataFrame({"split": "val", "label": labels, "trainable": True, "group_id": groups})
+    out = comparison.nearest_neighbors(x, aligned, 0, k=5, one_per_group=True)
+    assert aligned.loc[out["index"], "group_id"].is_unique
+    assert 0 not in set(aligned.loc[out["index"], "group_id"])
+    repeated = comparison.nearest_neighbors(x, aligned, 0, k=5, one_per_group=False)
+    assert not aligned.loc[repeated["index"], "group_id"].is_unique  # copies : doublons de produit
+
+    single = _aligned(n_per_class=30)
+    emb = {"x": _separated(single)}
+    plain = comparison.precision_at_k(emb, single, k=5, seed=0, variants=("raw",), n_boot=0)
+    dedup = comparison.precision_at_k(
+        emb, single, k=5, seed=0, variants=("raw",), n_boot=0, one_per_group=True
+    )
+    assert dedup["precision"].iloc[0] == pytest.approx(plain["precision"].iloc[0])
+    assert dedup["hasard"].iloc[0] == pytest.approx(plain["hasard"].iloc[0], abs=0.02)
+    assert bool(dedup["un_par_groupe"].iloc[0]) and not bool(plain["un_par_groupe"].iloc[0])
