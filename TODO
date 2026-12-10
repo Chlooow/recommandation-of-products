@@ -1,0 +1,31 @@
+# À faire au retour à la maison (noté le 10/12/2026)
+
+Date limite réelle du projet : 20 décembre 2026.
+
+## 1. Ménage du dépôt Git (data/ et co.)
+- Décider ce qu'on versionne. Proposition : **versionner** code, config, tests, docs, notebooks (sorties vidées) ; **ne pas versionner** `data/images`, `data/processed/embeddings`, `models/*.pt`, caches (lourds, régénérables).
+- À trancher : versionner ou non `data/raw` (CSV ~5,6 Mo) et `data/intermediate/split.csv` (petit, garantit le même split sur les deux machines).
+- Ajouter un `.gitignore` adapté, un court `data/README.md` (comment régénérer) et vérifier qu'aucun secret n'est commité.
+- Si les données doivent être partagées entre les deux machines : stockage cloud, `rsync`, ou DVC (à évaluer, pas par défaut).
+- Sur la machine sans `data/` : ne PAS relancer les entraînements.
+
+## 2. Tester ce qui a été écrit (partie 2)
+- Remplacer `comparison.py`, `viz.py`, `tests/test_comparison.py` par les dernières versions ; redémarrer le noyau.
+- Lancer : AUC et précision@5 (barres), carte de chaleur par classe, grilles de voisins, t-SNE (`project_2d` + `plot_projection_grid`, t-SNE seul, validation seule).
+- Envoyer les images pour lecture commune ; rédiger la conclusion de l'analyse comparative.
+- `REPORTS_DIR` doit exister dans `config.py` (`REPORTS_DIR = ROOT / "reports"`).
+
+## 3. Restes de la partie 2
+- Hash du snapshot CLIP (`scan_cache_dir()`) et `print(vars(GaborDescriptor()))`.
+- Nettoyage du notebook 04 : cellules 11 et 18 (recalcul de descripteurs en cache), commentaire de la cellule 20, tableau d'écarts de la cellule 41 (9 descripteurs).
+- `finetune` : enregistrer le checkpoint à chaque amélioration.
+- Plus tard : K-fold groupé (`cv.py`), si le temps le permet.
+
+## 4. Partie 3 (descripteurs textuels)
+- `uv add sentence-transformers gensim` (vérifier gensim sous Python 3.13).
+- Vérifier la langue des textes : `df["description"].sample(5)` et `df["name"].sample(5)`.
+- Décider le texte d'entrée : `name` seul, `description` seule, ou les deux (évaluer séparément ; le score sur `name` est gonflé pour `category_2`).
+- Fichiers prêts : `src/partie3/text_features.py`, `tests/test_text_features.py`.
+
+## 5. Ensuite
+- Fusion image + texte (cosinus pondéré), puis plateforme Streamlit, puis rapport.

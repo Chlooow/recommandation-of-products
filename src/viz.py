@@ -6,8 +6,12 @@ import seaborn as sns
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from src.config import FIGURES_DIR
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from PIL import Image
+import numpy as np
+from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+from matplotlib.patches import Patch
+from src.partie2.comparison import nearest_neighbors
 
 __all__ = [
     "plot_box_by",
@@ -18,6 +22,10 @@ __all__ = [
     "plot_rate_by",
     "plot_top_counts",
     "plot_image_grid",
+    "plot_metric_comparison",
+    "plot_neighbor_grid",
+    "plot_per_class_heatmap",
+    "plot_projection_grid",
     "save_figure",
 ]
 
@@ -163,8 +171,243 @@ def plot_image_grid(
                 ax.set_title(titles[i], fontsize=8)
     fig.tight_layout()
     return fig
- 
- 
+
+
+## -------- Comparaison des descripteurs visuels (partie 2) -----------
+
+
+FAMILIES: dict[str, str] = {
+    "hsv": "Classique",
+    "lbp": "Classique",
+    "gabor": "Classique",
+    "hog": "Classique",
+    "resnet50": "Pré-entraîné (gelé)",
+    "efficientnet_b0": "Pré-entraîné (gelé)",
+    "clip": "Pré-entraîné (gelé)",
+    "scratch": "Entraîné sur nos étiquettes",
+    "resnet50_ft": "Entraîné sur nos étiquettes",
+}
+# Ordre fixe des familles ; trois teintes catégorielles (bleu, orange, aqua) + hachures.
+FAMILY_STYLE: dict[str, tuple[str, str]] = {
+    "Classique": ("#257de0", ""),
+    "Pré-entraîné (gelé)": ("#f47230", ""),
+    "Entraîné sur nos étiquettes": ("#00b894", "//"),
+}
+INK = "#191919"
+INK_SECONDARY = "#666666"
+GRID = "#e6e6e6"
+POSITIVE, NEGATIVE, NEUTRAL = "#257de0", "#f47230", "#f2f2f2"
+
+
+def _style_axes(ax: plt.Axes) -> None:
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(GRID)
+    ax.tick_params(axis="both", length=0, labelcolor=INK_SECONDARY, labelsize=9)
+    ax.xaxis.grid(True, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+
+
+def _bars(
+    ax: plt.Axes,
+    table: pd.DataFrame,
+    value: str,
+    low: str,
+    high: str,
+    reference: float,
+    title: str,
+    reference_label: str,
+) -> None:
+    table = table.sort_values(value, ascending=True)
+    names = table["descripteur"].tolist()
+    for pos, (_, row) in enumerate(table.iterrows()):
+        color, hatch = FAMILY_STYLE[FAMILIES.get(row["descripteur"], "Classique")]
+        ax.barh(pos, row[value], height=0.62, color=color, hatch=hatch, edgecolor="white",
+                linewidth=0)  # fmt: skip
+        ax.errorbar(row[value], pos, xerr=[[row[value] - row[low]], [row[high] - row[value]]],
+                    color=INK, capsize=3, linewidth=1)  # fmt: skip
+        ax.text(row[high] + 0.008, pos, f"{row[value]:.2f}", va="center", fontsize=9, color=INK)
+    ax.axvline(reference, color=INK_SECONDARY, linestyle="--", linewidth=1)
+    ax.text(reference, len(table) - 0.35, reference_label, ha="center", va="bottom",
+            fontsize=8, color=INK_SECONDARY)  # fmt: skip
+    ax.set_yticks(range(len(names)), names)
+    ax.set_title(title, loc="left", fontsize=10.5, color=INK)
+    ax.set_xlim(0, max(table[high].max() + 0.07, reference + 0.1))
+    _style_axes(ax)
+
+
+def plot_metric_comparison(
+    auc: pd.DataFrame, precision: pd.DataFrame, *, variant: str = "centered", k: int = 5
+) -> Figure:
+    """Deux panneaux : AUC de séparation et précision@k (avec intervalles à 95 %)."""
+    auc_v = auc[auc["variante"] == variant]
+    prec_v = precision[(precision["variante"] == variant) & (precision["k"] == k)]
+    if auc_v.empty or prec_v.empty:
+        raise ValueError(f"Variante « {variant} » absente des tableaux")
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4.6), constrained_layout=True)
+    _bars(left, auc_v, "auc", "auc_lo", "auc_hi", 0.5, "AUC de séparation (0,5 = hasard)",
+          "hasard")  # fmt: skip
+    chance = float(prec_v["hasard"].iloc[0])
+    _bars(right, prec_v, "precision", "p_lo", "p_hi", chance, f"Précision@{k} (voisins de même classe)",
+          f"hasard {chance:.2f}")  # fmt: skip
+    handles = [
+        Patch(facecolor=color, hatch=hatch, edgecolor="white", label=family)
+        for family, (color, hatch) in FAMILY_STYLE.items()
+    ]
+    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, fontsize=9,
+               bbox_to_anchor=(0.5, -0.07))  # fmt: skip
+    fig.suptitle(f"Descripteurs visuels, validation, variante « {variant} »", fontsize=11,
+                 x=0.01, ha="left", color=INK)  # fmt: skip
+    return fig
+
+
+def plot_per_class_heatmap(
+    per_class: pd.DataFrame, *, variant: str = "centered", min_support: int = 15
+) -> Figure:
+    """AUC par classe et par descripteur ; centre neutre à 0,5 (hasard).
+
+    Les lignes dont le support est inférieur à `min_support` sont marquées d'un astérisque :
+    leurs valeurs reposent sur très peu de paires.
+    """
+    data = per_class[per_class["variante"] == variant]
+    table = data.pivot(index="classe", columns="descripteur", values="auc")
+    support = data.groupby("classe")["support"].first()
+    order = support.sort_values(ascending=False).index
+    columns = [c for c in FAMILIES if c in table.columns]
+    table = table.loc[order, columns]
+    cmap = LinearSegmentedColormap.from_list("diverging", [NEGATIVE, NEUTRAL, POSITIVE])
+    norm = TwoSlopeNorm(vmin=0.35, vcenter=0.5, vmax=1.0)
+    fig, ax = plt.subplots(figsize=(10, 0.46 * len(table) + 2), constrained_layout=True)
+    image = ax.imshow(table.to_numpy(dtype=float), cmap=cmap, norm=norm, aspect="auto")
+    ax.grid(False)
+    for (i, j), value in np.ndenumerate(table.to_numpy(dtype=float)):
+        if np.isnan(value):
+            continue
+        strong = value > 0.82 or value < 0.4
+        ax.text(j, i, f"{value:.2f}", ha="center", va="center", fontsize=8.5,
+                color="white" if strong else INK)  # fmt: skip
+    ax.set_xticks(range(len(columns)), columns, rotation=30, ha="right")
+    labels = [
+        f"{name}  (n={support[name]}){'*' if support[name] < min_support else ''}"
+        for name in table.index
+    ]
+    ax.set_yticks(range(len(labels)), labels)
+    ax.tick_params(length=0, labelsize=9, labelcolor=INK)
+    for side in ax.spines.values():
+        side.set_visible(False)
+    colorbar = fig.colorbar(image, ax=ax, fraction=0.03, pad=0.02)
+    colorbar.set_label("AUC (0,5 = hasard)", fontsize=9, color=INK_SECONDARY)
+    colorbar.outline.set_visible(False)
+    ax.set_title(f"Séparation par classe, validation, variante « {variant} »   "
+                 f"(* : moins de {min_support} images)", loc="left", fontsize=10.5, color=INK)  # fmt: skip
+    return fig
+
+
+def plot_neighbor_grid(
+    embeddings: Mapping[str, np.ndarray],
+    aligned: pd.DataFrame,
+    paths: Sequence[Path | str],
+    query: int,
+    descriptors: Sequence[str],
+    *,
+    k: int = 5,
+    centered: bool = True,
+    population: str = "val",
+    cell_size: float = 2.0,
+) -> Figure:
+    """Une ligne par descripteur : la requête puis ses k voisins (validation, variantes exclues).
+
+    Chaque voisin porte ✓ (même classe que la requête) ou ✗ (classe différente), avec sa
+    similarité cosinus ; la classe est écrite sous l'image.
+    """
+    if len(paths) != len(aligned):
+        raise ValueError("`paths` et `aligned` n'ont pas la même longueur")
+    labels = aligned["label"].to_numpy()
+    fig, axes = plt.subplots(
+        len(descriptors),
+        k + 1,
+        figsize=(cell_size * (k + 1), cell_size * 1.15 * len(descriptors) + 0.6),
+        squeeze=False,
+    )
+    for row, name in zip(axes, descriptors, strict=True):
+        found = nearest_neighbors(
+            embeddings[name], aligned, query, k=k, population=population, centered=centered
+        )
+        shown = [(query, f"{name}\nrequête : {labels[query]}", None)]
+        shown += [
+            (
+                r.index,
+                f"{'✓' if r.meme_classe else '✗'} sim {r.similarite:.2f}\n{r.classe}",
+                bool(r.meme_classe),
+            )
+            for r in found.itertuples()
+        ]
+        for ax, (index, caption, ok) in zip(row, shown, strict=True):
+            with Image.open(paths[index]) as img:
+                ax.imshow(img)
+            ax.grid(False)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            frame = INK if ok is None else (POSITIVE if ok else "#bbbbbb")
+            for side in ax.spines.values():
+                side.set_edgecolor(frame)
+                side.set_linewidth(3 if ok else 1.2)
+            ax.set_title(caption, fontsize=7.5, color=INK)
+    fig.suptitle(f"Voisins en validation (variante {'centrée' if centered else 'brute'})",
+                 fontsize=10, color=INK)  # fmt: skip
+    fig.tight_layout()
+    return fig
+
+
+CLASS_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#6a4ce2"]
+CLASS_MARKERS = ["o", "s", "^", "D", "P", "X"]
+OTHER_COLOR = "#c8c8c8"
+
+
+def plot_projection_grid(
+    projections: Mapping[str, pd.DataFrame], *, top_n: int = 6, n_cols: int = 3, title: str = ""
+) -> Figure:
+    """Un nuage 2D par descripteur ; les `top_n` classes les plus fréquentes sont colorées.
+
+    Les autres classes sont en gris. Couleur ET forme de marqueur portent la classe (lisible
+    en niveaux de gris). Seules les distances locales sont interprétables (t-SNE/UMAP).
+    """
+    first = next(iter(projections.values()))
+    shown = first["classe"].value_counts().head(top_n).index.tolist()
+    n_rows = -(-len(projections) // n_cols)
+    fig, axes = plt.subplots(
+        n_rows, n_cols, figsize=(4.0 * n_cols, 3.8 * n_rows), squeeze=False,
+        constrained_layout=True,
+    )  # fmt: skip
+    for ax, (name, frame) in zip(axes.ravel(), projections.items(), strict=False):
+        other = ~frame["classe"].isin(shown)
+        ax.scatter(frame.loc[other, "x"], frame.loc[other, "y"], s=14, color=OTHER_COLOR,
+                   linewidths=0)  # fmt: skip
+        for i, label in enumerate(shown):
+            sel = frame["classe"] == label
+            ax.scatter(frame.loc[sel, "x"], frame.loc[sel, "y"], s=22, color=CLASS_COLORS[i],
+                       marker=CLASS_MARKERS[i], edgecolors="white", linewidths=0.4)  # fmt: skip
+        ax.set_title(f"{name}  ({FAMILIES.get(name, '')})", fontsize=9, loc="left", color=INK)
+        ax.grid(False)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for side in ax.spines.values():
+            side.set_color(GRID)
+    for ax in axes.ravel()[len(projections) :]:
+        ax.axis("off")
+    handles = [
+        plt.Line2D([], [], marker=CLASS_MARKERS[i], color="none", markerfacecolor=CLASS_COLORS[i],
+                   markeredgecolor="white", markersize=7, label=label)
+        for i, label in enumerate(shown)
+    ] + [plt.Line2D([], [], marker="o", color="none", markerfacecolor=OTHER_COLOR,
+                    markersize=7, label="autres classes")]  # fmt: skip
+    fig.legend(handles=handles, loc="outside lower center", ncol=min(len(handles), 4),
+               frameon=False, fontsize=9)  # fmt: skip
+    if title:
+        fig.suptitle(title, fontsize=11, x=0.01, ha="left", color=INK)
+    return fig
+
+
 def save_figure(fig: Figure, name: str, dpi: int = 150) -> Path:
     """Enregistre la figure dans ``reports/figures/<name>.png`` et renvoie son chemin."""
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)

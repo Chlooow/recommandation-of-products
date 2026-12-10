@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "gensim>=4.4.0",
     "ipykernel>=7.4.0",
     "jupyter>=1.1.1",
     "langdetect>=1.0.9",
@@ -17,6 +18,7 @@ dependencies = [
     "scikit-learn>=1.9.1",
     "scipy>=1.18.1",
     "seaborn>=0.13.2",
+    "sentence-transformers>=6.3.0",
     "torch>=2.15.0",
     "torchvision>=0.29.2",
     "transformers>=5.22.2",

@@ -221,3 +221,19 @@ def test_precision_at_k_ignores_same_group_duplicates():
         {"dup": x}, aligned, k=3, seed=0, variants=("raw",), n_boot=0
     ).iloc[0]
     assert out["gain"] < 1.5  # sans exclusion, les 2 doublons donneraient un gain ~ 2
+
+
+def test_project_2d_one_per_group_val_only_reproducible_and_validates():
+    aligned = _aligned(n_per_class=40)
+    aligned.loc[:5, "group_id"] = 0  # 6 images d'un même produit
+    x = _separated(aligned)
+    first = comparison.project_2d(x, aligned, seed=0, method="tsne")
+    second = comparison.project_2d(x, aligned, seed=0, method="tsne")
+    assert first.equals(second)
+    assert set(first.columns) == {"index", "classe", "x", "y"}
+    assert (aligned.loc[first["index"], "split"] == "val").all()
+    assert not aligned.loc[first["index"], "group_id"].duplicated().any()
+    with pytest.raises(ValueError, match="Méthode inconnue"):
+        comparison.project_2d(x, aligned, seed=0, method="pca")
+    with pytest.raises(ValueError, match="Trop peu"):
+        comparison.project_2d(x, aligned, seed=0, population="test")
