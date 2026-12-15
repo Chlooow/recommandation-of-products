@@ -1,0 +1,11 @@
+{
+  "name": "efficientnet_b0",
+  "n": 2599,
+  "dim": 1280,
+  "urls_sha1": "642757889320de62d3d20b0fa6cd28d0d7a784eb",
+  "created_utc": "2026-11-30T23:12:08+00:00",
+  "meta": {
+    "weights": "EfficientNet_B0_Weights.IMAGENET1K_V1",
+    "torchvision": "0.29.2+cpu"
+  }
+}

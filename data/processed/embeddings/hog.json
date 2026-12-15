@@ -1,0 +1,12 @@
+{
+  "name": "hog",
+  "n": 2599,
+  "dim": 1764,
+  "urls_sha1": "642757889320de62d3d20b0fa6cd28d0d7a784eb",
+  "created_utc": "2026-12-01T10:10:15+00:00",
+  "meta": {
+    "size": 128,
+    "orientations": 9,
+    "cell": 16
+  }
+}

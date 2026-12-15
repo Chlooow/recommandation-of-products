@@ -1,0 +1,11 @@
+{
+  "name": "scratch",
+  "n": 2599,
+  "dim": 128,
+  "urls_sha1": "642757889320de62d3d20b0fa6cd28d0d7a784eb",
+  "created_utc": "2026-11-30T23:30:30+00:00",
+  "meta": {
+    "checkpoint": "small_cnn_run2.pt",
+    "embed_dim": 128
+  }
+}

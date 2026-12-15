@@ -1,13 +1,18 @@
-data/
-models/
+# Datas
+# les images
+data/images/
+
+# environment
+.venv/
+
+# scripts
+src/__pycache__/
+src/scripts/
+
+# logs
 logs/
-reports/
-reports/figures/old_figure/
-notebooks/archives/
 
-.venv
-.env
-
+# caches python
 __pycache__/
 *.pyc
 
