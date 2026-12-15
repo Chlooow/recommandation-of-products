@@ -30,6 +30,7 @@ __all__ = [
     "plot_term_frequencies",
     "plot_idf_distribution",
     "plot_word_map",
+    "plot_fold_scores",
     "save_figure",
 ]
 
@@ -566,6 +567,70 @@ def plot_word_map(frame: pd.DataFrame, *, title: str = "Voisinage de mots (Word2
         side.set_color(GRID)
     ax.legend(loc="best", frameon=False, fontsize=8.5)
     ax.set_title(title, loc="left", fontsize=10.5, color=INK)
+    return fig
+
+
+def plot_fold_scores(
+    per_fold: pd.DataFrame, value: str = "auc", *, reference: float | None = 0.5,
+    reference_label: str = "hasard", single_split: pd.DataFrame | None = None,
+    title: str = "Stabilité entre plis (K-fold)",
+) -> Figure:  # fmt: skip
+    """Un panneau par variante : un point par pli, la moyenne (trait épais) et ± 1 écart-type.
+
+    `per_fold` : table de `CVResult` (colonnes descripteur, variante, fold, `value`).
+    `single_split` (optionnel) : colonnes descripteur, variante, `value`, pour marquer le score du
+    split fixe (losange noir) et voir s'il tombe dans la dispersion des plis. Lecture : des points
+    serrés = score stable d'un découpage à l'autre ; un écart-type comparable à la distance entre
+    deux descripteurs = ces descripteurs ne se distinguent pas avec ce volume de données.
+    """
+    variants = list(dict.fromkeys(per_fold["variante"]))
+    fig, axes = plt.subplots(1, len(variants), figsize=(5.6 * len(variants), 3.6), squeeze=False,
+                             constrained_layout=True)  # fmt: skip
+    rng = np.random.default_rng(0)
+    for ax, variant in zip(axes.ravel(), variants, strict=False):
+        part = per_fold[per_fold["variante"] == variant]
+        order = part.groupby("descripteur")[value].mean().sort_values().index.tolist()
+        for pos, name in enumerate(order):
+            values = part.loc[part["descripteur"] == name, value].to_numpy()
+            color, _ = FAMILY_STYLE[FAMILIES.get(name, "Classique")]
+            mean, std = values.mean(), values.std(ddof=1) if len(values) > 1 else 0.0
+            ax.plot([mean - std, mean + std], [pos, pos], color=color, linewidth=5, alpha=0.35,
+                    solid_capstyle="round")  # fmt: skip
+            ax.scatter(values, pos + rng.uniform(-0.12, 0.12, len(values)), s=22, color=color,
+                       zorder=3)  # fmt: skip
+            ax.plot([mean, mean], [pos - 0.28, pos + 0.28], color=INK, linewidth=2, zorder=4)
+            right = max(values.max(), mean + std)
+            if single_split is not None:
+                ref = single_split[(single_split["descripteur"] == name)
+                                   & (single_split["variante"] == variant)][value]  # fmt: skip
+                right = max(right, ref.iloc[0]) if len(ref) else right
+            ax.text(right + 0.008, pos, f"{mean:.3f} ± {std:.3f}", va="center", fontsize=8.5,
+                    color=INK)  # fmt: skip
+            if single_split is not None:
+                ref = single_split[(single_split["descripteur"] == name)
+                                   & (single_split["variante"] == variant)][value]  # fmt: skip
+                if len(ref):
+                    ax.scatter(ref.iloc[0], pos, marker="D", s=34, color="white", edgecolor=INK,
+                               linewidth=1.2, zorder=5)  # fmt: skip
+        if reference is not None:
+            ax.axvline(reference, color=INK_SECONDARY, linestyle="--", linewidth=1)
+            ax.text(reference + 0.004, len(order) - 0.45, reference_label, ha="left", va="bottom",
+                    fontsize=8, color=INK_SECONDARY)  # fmt: skip
+        ax.set_yticks(range(len(order)), order)
+        lows = part[value].min()
+        ax.set_xlim(min(lows - 0.03, reference - 0.02 if reference is not None else lows),
+                    part[value].max() + 0.14)  # fmt: skip
+        ax.set_ylim(-0.6, len(order) - 0.1)
+        ax.set_title(f"variante : {variant}", loc="left", fontsize=10, color=INK, pad=14)
+        _style_axes(ax)
+    handles = [plt.Line2D([], [], marker="o", color="none", markerfacecolor=INK_SECONDARY, label="un pli"),
+               plt.Line2D([], [], color=INK, linewidth=2, label="moyenne"),
+               plt.Line2D([], [], color=INK_SECONDARY, linewidth=5, alpha=0.35, label="± 1 écart-type")]  # fmt: skip
+    if single_split is not None:
+        handles.append(plt.Line2D([], [], marker="D", color="none", markerfacecolor="white",
+                                  markeredgecolor=INK, label="split fixe (validation)"))  # fmt: skip
+    fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False, fontsize=8.5)
+    fig.suptitle(title, fontsize=11, x=0.01, ha="left", color=INK)
     return fig
 
 
