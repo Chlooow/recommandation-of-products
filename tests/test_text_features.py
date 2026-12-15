@@ -92,3 +92,62 @@ def test_comparison_accepts_sparse_raw_and_rejects_centering():
     assert len(comparison.nearest_neighbors(csr, aligned, query, k=3)) == 3
     with pytest.raises(ValueError, match="creuse"):
         comparison.compare_descriptors({"x": csr}, aligned, seed=0, variants=("centered",))
+
+
+BOW_TRAIN = ["Curl cream for dry hair", "Leave-in conditioner", "Crème de boucles", "gel for strong hold", "shampoo clarifying"]
+
+
+def test_bow_counts_l2_and_vocab_from_train_only():
+    texts = BOW_TRAIN + ["unseenword only"]
+    mask = np.array([True]*5 + [False])
+    enc = tf.BagOfWordsEncoder(min_df=1)
+    m = tf.encode_with_train_fit(enc, texts, mask)
+    assert sparse.issparse(m) and m.shape[0] == 6
+    assert "unseenword" not in enc.vectorizer.vocabulary_
+    norms = np.sqrt(np.asarray(m.multiply(m).sum(axis=1)).ravel())
+    assert np.allclose(norms[:5], 1.0, atol=1e-5)
+
+def test_bow_counts_repeated_words_and_zero_row_for_unknown():
+    enc = tf.BagOfWordsEncoder(min_df=1, max_df=1.0).fit(["gel gel curl", "curl"])
+    v = enc.vectorizer.vocabulary_
+    row = enc.transform(["gel gel curl"]).toarray()[0]
+    assert row[v["gel"]] == pytest.approx(2/np.sqrt(5)) and row[v["curl"]] == pytest.approx(1/np.sqrt(5))
+    assert enc.transform(["zzz"]).nnz == 0
+
+def test_bow_strips_accents_and_lowercases():
+    enc = tf.BagOfWordsEncoder(min_df=1, max_df=1.0).fit(["Crème Après"])
+    assert set(enc.vectorizer.vocabulary_) == {"creme", "apres"}
+
+def test_bilingual_stop_words_remove_function_words_keep_domain_words():
+    enc = tf.BagOfWordsEncoder(min_df=1, stop_words="bilingual").fit(
+        ["leave in conditioner for the curls", "huile de coco et or", "sans sulfates no poo"])
+    vocab = set(enc.vectorizer.vocabulary_)
+    assert not vocab & {"for", "the", "de", "et"}
+    assert {"in", "conditioner", "curls", "huile", "coco", "or", "sans", "no", "poo"} <= vocab
+
+def test_stop_words_consistent_with_tokenizer_no_warning():
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        tf.BagOfWordsEncoder(min_df=1, max_df=1.0, stop_words="bilingual").fit(["a b cc"])
+
+def test_stop_words_invalid_and_stoplist_has_no_accents():
+    with pytest.raises(ValueError, match="stop_words inconnu"):
+        tf.BagOfWordsEncoder(stop_words="klingon")
+    assert all(w.isascii() and w == w.lower() and len(w) > 1 for w in tf.BILINGUAL_STOP_WORDS)
+
+
+def test_sentence_encoder_adds_prefix_and_normalizes_output_type():
+    class FakeModel:
+        def __init__(self):
+            self.seen = None
+
+        def encode(self, texts, **kwargs):
+            self.seen = list(texts)
+            return np.ones((len(self.seen), 3))
+
+    encoder = object.__new__(tf.SentenceEncoder)  # évite le téléchargement d'un vrai modèle
+    encoder.model, encoder.name, encoder.batch_size, encoder.prefix = FakeModel(), "e5", 8, "query: "
+    out = encoder.transform(["curl cream", "gel"])
+    assert encoder.model.seen == ["query: curl cream", "query: gel"]
+    assert out.dtype == np.float32 and out.shape == (2, 3)

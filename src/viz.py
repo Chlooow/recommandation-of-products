@@ -26,6 +26,10 @@ __all__ = [
     "plot_neighbor_grid",
     "plot_per_class_heatmap",
     "plot_projection_grid",
+    "plot_similarity_ecdf",
+    "plot_term_frequencies",
+    "plot_idf_distribution",
+    "plot_word_map",
     "save_figure",
 ]
 
@@ -186,12 +190,26 @@ FAMILIES: dict[str, str] = {
     "clip": "Pré-entraîné (gelé)",
     "scratch": "Entraîné sur nos étiquettes",
     "resnet50_ft": "Entraîné sur nos étiquettes",
+    # partie 3 (texte)
+    "bow": "Classique",
+    "bow_stop": "Classique",
+    "tfidf_mots": "Classique",
+    "tfidf_mots_1_2": "Classique",
+    "tfidf_car_3_5": "Classique",
+    "word2vec_nom": "Appris sur notre corpus",
+    "word2vec_texte_complet": "Appris sur notre corpus",
+    "fasttext_nom": "Appris sur notre corpus",
+    "e5_small": "Pré-entraîné (gelé)",
+    "e5_base": "Pré-entraîné (gelé)",
+    "minilm": "Pré-entraîné (gelé)",
+    "clip_texte": "Pré-entraîné (gelé)",
 }
 # Ordre fixe des familles ; trois teintes catégorielles (bleu, orange, aqua) + hachures.
 FAMILY_STYLE: dict[str, tuple[str, str]] = {
     "Classique": ("#257de0", ""),
     "Pré-entraîné (gelé)": ("#f47230", ""),
     "Entraîné sur nos étiquettes": ("#00b894", "//"),
+    "Appris sur notre corpus": ("#6a4ce2", "xx"),  # Word2Vec : appris sans étiquettes
 }
 INK = "#191919"
 INK_SECONDARY = "#666666"
@@ -231,15 +249,19 @@ def _bars(
     ax.text(reference, len(table) - 0.35, reference_label, ha="center", va="bottom",
             fontsize=8, color=INK_SECONDARY)  # fmt: skip
     ax.set_yticks(range(len(names)), names)
-    ax.set_title(title, loc="left", fontsize=10.5, color=INK)
+    ax.set_title(title, loc="left", fontsize=10.5, color=INK, pad=28)  # pad : libère la place du libellé « hasard »
     ax.set_xlim(0, max(table[high].max() + 0.07, reference + 0.1))
     _style_axes(ax)
 
 
 def plot_metric_comparison(
-    auc: pd.DataFrame, precision: pd.DataFrame, *, variant: str = "centered", k: int = 5
-) -> Figure:
-    """Deux panneaux : AUC de séparation et précision@k (avec intervalles à 95 %)."""
+    auc: pd.DataFrame, precision: pd.DataFrame, *, variant: str = "centered", k: int = 5,
+    title: str = "Descripteurs visuels",
+) -> Figure:  # fmt: skip
+    """Deux panneaux : AUC de séparation et précision@k (avec intervalles à 95 %).
+
+    La légende ne liste que les familles présentes dans les tableaux.
+    """
     auc_v = auc[auc["variante"] == variant]
     prec_v = precision[(precision["variante"] == variant) & (precision["k"] == k)]
     if auc_v.empty or prec_v.empty:
@@ -250,13 +272,15 @@ def plot_metric_comparison(
     chance = float(prec_v["hasard"].iloc[0])
     _bars(right, prec_v, "precision", "p_lo", "p_hi", chance, f"Précision@{k} (voisins de même classe)",
           f"hasard {chance:.2f}")  # fmt: skip
+    present = {FAMILIES.get(name, "Classique") for name in auc_v["descripteur"]}
     handles = [
         Patch(facecolor=color, hatch=hatch, edgecolor="white", label=family)
         for family, (color, hatch) in FAMILY_STYLE.items()
+        if family in present
     ]
-    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, fontsize=9,
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False, fontsize=9,
                bbox_to_anchor=(0.5, -0.07))  # fmt: skip
-    fig.suptitle(f"Descripteurs visuels, validation, variante « {variant} »", fontsize=11,
+    fig.suptitle(f"{title}, validation, variante « {variant} »", fontsize=11,
                  x=0.01, ha="left", color=INK)  # fmt: skip
     return fig
 
@@ -408,6 +432,140 @@ def plot_projection_grid(
                frameon=False, fontsize=9)  # fmt: skip
     if title:
         fig.suptitle(title, fontsize=11, x=0.01, ha="left", color=INK)
+    return fig
+
+
+## -------- Visuels des méthodes textuelles (partie 3) -----------
+
+
+def plot_similarity_ecdf(
+    similarities: Mapping[str, tuple[np.ndarray, np.ndarray]], *, n_cols: int = 3, title: str = ""
+) -> Figure:
+    """Un panneau par descripteur : courbes cumulées des similarités (même classe / autre classe).
+
+    `similarities[nom] = (paires de même classe, paires de classes différentes)`. Lecture : à une
+    similarité donnée, la courbe donne la part des paires MOINS similaires. Plus la courbe bleue
+    (même classe) est à droite de l'orange, mieux le descripteur sépare ; deux courbes confondues
+    = aucune séparation. L'AUC affichée est celle du tableau (probabilité qu'une paire de même
+    classe soit plus similaire qu'une paire de classes différentes). Les échelles de cosinus
+    diffèrent d'un descripteur à l'autre : chaque panneau a son axe.
+    """
+    from sklearn.metrics import roc_auc_score
+
+    n_rows = -(-len(similarities) // n_cols)
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(4.0 * n_cols, 3.0 * n_rows), squeeze=False,
+                             constrained_layout=True)  # fmt: skip
+    for ax, (name, (intra, inter)) in zip(axes.ravel(), similarities.items(), strict=False):
+        for values, color, label in ((inter, NEGATIVE, "classes différentes"),
+                                     (intra, POSITIVE, "même classe")):  # fmt: skip
+            ordered = np.sort(values)
+            ax.plot(ordered, np.arange(1, len(ordered) + 1) / len(ordered), color=color,
+                    linewidth=1.8, label=label)  # fmt: skip
+        auc = roc_auc_score(np.r_[np.ones(len(intra)), np.zeros(len(inter))], np.r_[intra, inter])
+        ax.text(0.97, 0.05, f"AUC {auc:.2f}", transform=ax.transAxes, ha="right", fontsize=9,
+                color=INK)  # fmt: skip
+        ax.set_title(f"{name}  ({FAMILIES.get(name, '')})", fontsize=9, loc="left", color=INK)
+        ax.set_ylim(0, 1)
+        ax.set_xlabel("similarité cosinus", fontsize=8, color=INK_SECONDARY)
+        ax.set_ylabel("part des paires moins similaires", fontsize=8, color=INK_SECONDARY)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        ax.tick_params(labelsize=8, labelcolor=INK_SECONDARY)
+        ax.grid(True, color=GRID, linewidth=0.7)
+    for ax in axes.ravel()[len(similarities) :]:
+        ax.axis("off")
+    handles = [plt.Line2D([], [], color=POSITIVE, linewidth=2, label="même classe"),
+               plt.Line2D([], [], color=NEGATIVE, linewidth=2, label="classes différentes")]  # fmt: skip
+    fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False, fontsize=9)
+    if title:
+        fig.suptitle(title, fontsize=11, x=0.01, ha="left", color=INK)
+    return fig
+
+
+def plot_term_frequencies(
+    panels: Mapping[str, Sequence[tuple[str, int]]], *, highlight: Sequence[str] = (),
+    title: str = ""
+) -> Figure:  # fmt: skip
+    """Barres horizontales des termes les plus fréquents, un panneau par vocabulaire.
+
+    `panels[titre] = [(terme, effectif), ...]`. Les termes de `highlight` (ex. mots vides) sont en
+    orange : on voit ce que le filtre de mots vides retire.
+    """
+    fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels), 4.8), squeeze=False,
+                             constrained_layout=True)  # fmt: skip
+    marked = set(highlight)
+    for ax, (name, terms) in zip(axes.ravel(), panels.items(), strict=True):
+        words = [t for t, _ in terms][::-1]
+        counts = [c for _, c in terms][::-1]
+        ax.barh(words, counts, height=0.7,
+                color=[NEGATIVE if w in marked else POSITIVE for w in words])  # fmt: skip
+        for pos, count in enumerate(counts):
+            ax.text(count + max(counts) * 0.01, pos, str(count), va="center", fontsize=8,
+                    color=INK_SECONDARY)  # fmt: skip
+        ax.set_title(name, loc="left", fontsize=10, color=INK)
+        _style_axes(ax)
+    handles = [Patch(facecolor=POSITIVE, label="mot du métier"),
+               Patch(facecolor=NEGATIVE, label="mot vide (filtré dans la variante « stop »)")]  # fmt: skip
+    fig.legend(handles=handles, loc="outside lower center", ncol=2, frameon=False, fontsize=9)
+    if title:
+        fig.suptitle(title, fontsize=11, x=0.01, ha="left", color=INK)
+    return fig
+
+
+def plot_idf_distribution(
+    terms: Sequence[str], idf: np.ndarray, *, n_label: int = 5, title: str = "Poids IDF des termes"
+) -> Figure:  # fmt: skip
+    """Histogramme des poids IDF, avec les termes les moins et les plus pondérés.
+
+    Un IDF bas = terme présent dans beaucoup de produits ; un IDF haut = terme rare.
+    """
+    terms = np.asarray(terms)
+    idf = np.asarray(idf, dtype=float)
+    order = np.argsort(idf, kind="stable")
+    fig, ax = plt.subplots(figsize=(9, 4.2), constrained_layout=True)
+    ax.hist(idf, bins=30, color=POSITIVE, edgecolor="white", linewidth=0.6)
+    low = ", ".join(f"{t} ({v:.2f})" for t, v in zip(terms[order[:n_label]], idf[order[:n_label]]))
+    top_value = idf.max()
+    rare = terms[idf == top_value]
+    high = f"{len(rare)} termes à {top_value:.2f}, ex. " + ", ".join(rare[:n_label])
+    ax.text(0.02, 0.95, f"IDF le plus bas (termes très courants)\n{low}", transform=ax.transAxes,
+            va="top", fontsize=8.5, color=INK)  # fmt: skip
+    ax.text(0.98, 0.95, f"IDF le plus haut (termes rares)\n{high}", transform=ax.transAxes,
+            va="top", ha="right", fontsize=8.5, color=INK)  # fmt: skip
+    ax.set_ylim(0, ax.get_ylim()[1] * 1.3)  # marge pour les deux encadrés de texte
+    ax.set(xlabel="IDF (appris sur le train)", ylabel="nombre de termes")
+    ax.set_title(title, loc="left", fontsize=10.5, color=INK)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.grid(False)
+    return fig
+
+
+def plot_word_map(frame: pd.DataFrame, *, title: str = "Voisinage de mots (Word2Vec)") -> Figure:
+    """Carte 2D de mots : chaque groupe = une requête (en gras) et ses plus proches voisins.
+
+    `frame` : colonnes mot, groupe, requete, x, y (voir `analysis.word_neighborhood_coords`).
+    Projection par ACP : seules les proximités locales se lisent.
+    """
+    groups = frame["groupe"].drop_duplicates().tolist()
+    fig, ax = plt.subplots(figsize=(9, 6.4), constrained_layout=True)
+    for i, group in enumerate(groups):
+        part = frame[frame["groupe"] == group]
+        color = CLASS_COLORS[i % len(CLASS_COLORS)]
+        ax.scatter(part["x"], part["y"], s=np.where(part["requete"], 90, 36), color=color,
+                   marker=CLASS_MARKERS[i % len(CLASS_MARKERS)], edgecolors="white",
+                   linewidths=0.5, label=f"voisins de « {group} »")  # fmt: skip
+        for row in part.itertuples():
+            ax.annotate(row.mot, (row.x, row.y), xytext=(4, 4), textcoords="offset points",
+                        fontsize=9 if row.requete else 8,
+                        fontweight="bold" if row.requete else "normal", color=INK)  # fmt: skip
+    ax.grid(False)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for side in ax.spines.values():
+        side.set_color(GRID)
+    ax.legend(loc="best", frameon=False, fontsize=8.5)
+    ax.set_title(title, loc="left", fontsize=10.5, color=INK)
     return fig
 
 

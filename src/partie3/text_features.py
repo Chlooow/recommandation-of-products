@@ -1,4 +1,4 @@
-"""Descripteurs textuels : TF-IDF (mots, caractères), modèle de phrases, CLIP texte, word vectors.
+"""Descripteurs textuels : Bag-of-Words, TF-IDF (mots, caractères), modèle de phrases, CLIP texte, word vectors.
 
 Interface commune : `encoder.fit(textes)` puis `encoder.transform(textes)`. Les encodeurs
 pré-entraînés (phrases, CLIP) n'apprennent rien dans `fit`. Les encodeurs appris sur le corpus
@@ -17,14 +17,18 @@ from typing import Protocol
 import numpy as np
 import pandas as pd
 from scipy import sparse
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+from sklearn.preprocessing import normalize
 
 from src.partie2.base import l2_normalize
 
 __all__ = [
+    "BILINGUAL_STOP_WORDS",
+    "BagOfWordsEncoder",
     "CLIPTextEncoder",
     "SentenceEncoder",
     "TextEncoder",
+    "TextExtractor",
     "TfidfEncoder",
     "WordVectorEncoder",
     "build_texts",
@@ -36,6 +40,23 @@ logger = logging.getLogger(__name__)
 CLIP_MODEL_NAME = "openai/clip-vit-base-patch32"
 CLIP_MAX_TOKENS = 77  # au-delà, CLIP texte tronque : les longues descriptions sont coupées
 _TOKEN = re.compile(r"\w+", flags=re.UNICODE)
+
+# Mots vides FR + EN : mots-outils seulement (articles, prépositions, conjonctions, pronoms).
+# Liste courte volontaire : les listes toutes faites (ex. stopwordsiso) retirent des mots du
+# domaine (« natural », « pure », « thick », « thin », « top », « in », « out », « sans »).
+# On garde aussi « in », « on », « out », « no », « not », « sans », « or », « plus » :
+# « leave-in », « leave-on », « rinse-out », « no-poo », « sans sulfates », « huile d'or ».
+# Écrite SANS accent : elle est comparée aux jetons après `strip_accents="unicode"`.
+_STOP_EN = ("a an the and or but of to for with at by from as is are was were be been it its this "
+            "that these those i you he she we they my your our their me him her them").split()
+_STOP_FR = ("le la les un une des du de et ou mais donc car ni que qui quoi dont au aux en dans "
+            "par pour sur sous avec chez ce cet cette ces se sa son ses mon mes ton ta tes notre "
+            "nos votre vos leur leurs il elle ils elles nous vous je tu te lui est sont ont ai "
+            "tres aussi comme si ne").split()
+# « or » (anglais) est retiré : « or » = « or » (doré) en français, produit « huile d'or ».
+BILINGUAL_STOP_WORDS: frozenset[str] = frozenset(
+    w for w in (*_STOP_EN, *_STOP_FR) if len(w) > 1 and w != "or"
+)  # jetons d'une lettre : déjà ignorés par le découpage de scikit-learn
 
 
 class TextEncoder(Protocol):
@@ -59,6 +80,42 @@ def build_texts(table: pd.DataFrame, fields: Sequence[str] = ("name",), *, lower
         raise ValueError(f"Colonnes absentes : {missing}")
     joined = table[list(fields)].fillna("").astype(str).agg(" . ".join, axis=1).str.strip(" .")
     return (joined.str.lower() if lowercase else joined).tolist()
+
+
+class BagOfWordsEncoder:
+    """Bag-of-Words : comptage brut des mots, normalisé L2 (pour la similarité cosinus).
+
+    Même prétraitement que `TfidfEncoder` (minuscules, accents retirés, `min_df`, `max_df`) :
+    seule la pondération diffère (comptage ici, TF x IDF là-bas). `stop_words` : `None`, ou
+    `"bilingual"` (FR + EN, `BILINGUAL_STOP_WORDS`), ou une liste de mots sans accent.
+    Le vocabulaire est appris sur le texte passé à `fit` (le train).
+    """
+
+    def __init__(self, name: str = "bow", *, ngram_range: tuple[int, int] = (1, 1),
+                 min_df: int = 2, max_df: float = 0.95,
+                 stop_words: str | Sequence[str] | None = None) -> None:  # fmt: skip
+        if isinstance(stop_words, str):
+            if stop_words != "bilingual":
+                raise ValueError(f"stop_words inconnu : {stop_words!r} (None, 'bilingual' ou liste)")
+            stop_words = sorted(BILINGUAL_STOP_WORDS)
+        self.name = name
+        self.vectorizer = CountVectorizer(
+            ngram_range=ngram_range,
+            min_df=min_df,
+            max_df=max_df,
+            strip_accents="unicode",
+            stop_words=None if stop_words is None else list(stop_words),
+            dtype=np.float32,
+        )
+
+    def fit(self, texts: Sequence[str]) -> BagOfWordsEncoder:
+        self.vectorizer.fit(texts)
+        logger.info("%s : %d termes", self.name, len(self.vectorizer.vocabulary_))
+        return self
+
+    def transform(self, texts: Sequence[str]) -> sparse.csr_matrix:
+        counts = self.vectorizer.transform(texts)
+        return normalize(counts, norm="l2").astype(np.float32).tocsr()  # texte vide : ligne nulle
 
 
 class TfidfEncoder:
@@ -93,22 +150,25 @@ class SentenceEncoder:
     """Modèle de phrases (famille BERT) via sentence-transformers, normalisé L2.
 
     Pour des requêtes FR et EN, choisir un modèle multilingue ; épingler `revision`.
+    `prefix` est ajouté devant chaque texte : les modèles multilingual-e5 l'exigent
+    (« query: » pour comparer des textes courts entre eux), sinon leurs scores se dégradent.
     """
 
     def __init__(self, model_name: str, *, revision: str | None = None, name: str = "sbert",
-                 batch_size: int = 32) -> None:  # fmt: skip
+                 batch_size: int = 32, prefix: str = "") -> None:  # fmt: skip
         from sentence_transformers import SentenceTransformer  # import local : dépendance lourde
 
         self.model = SentenceTransformer(model_name, revision=revision, device="cpu")
         self.name = name
         self.batch_size = batch_size
+        self.prefix = prefix
 
     def fit(self, texts: Sequence[str]) -> SentenceEncoder:
         return self
 
     def transform(self, texts: Sequence[str]) -> np.ndarray:
         vectors = self.model.encode(
-            list(texts), batch_size=self.batch_size, normalize_embeddings=True,
+            [self.prefix + t for t in texts], batch_size=self.batch_size, normalize_embeddings=True,
             show_progress_bar=False,
         )  # fmt: skip
         return np.asarray(vectors, dtype=np.float32)
@@ -198,3 +258,23 @@ def encode_with_train_fit(
         raise ValueError("Aucune ligne de train pour apprendre l'encodeur")
     encoder.fit([t for t, keep in zip(texts, train_mask, strict=True) if keep])
     return encoder.transform(texts)
+
+
+class TextExtractor:
+    """Adaptateur : fait d'un encodeur de texte pré-entraîné un « extracteur » de `embeddings.py`.
+
+    `get_or_compute` (src/partie2/embeddings.py) appelle `extractor.extract(entrées)`. Ici les
+    « entrées » sont les TEXTES (même ordre que la liste d'URL passée à `get_or_compute`).
+    `make_encoder` n'est appelé qu'au calcul : si le cache existe, le modèle n'est pas chargé.
+    Réservé aux encodeurs pré-entraînés (denses) : un encodeur appris sur le train (TF-IDF,
+    Word2Vec) dépend du split, que ce cache ne voit pas. Matrices creuses refusées.
+    """
+
+    def __init__(self, make_encoder: Callable[[], TextEncoder]) -> None:
+        self.make_encoder = make_encoder
+
+    def extract(self, texts: Sequence[str]) -> np.ndarray:
+        matrix = self.make_encoder().transform(list(texts))
+        if sparse.issparse(matrix):
+            raise TypeError("TextExtractor ne gère que les matrices denses")
+        return np.asarray(matrix)
