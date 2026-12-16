@@ -1,3 +1,5 @@
+"""Descripteurs basés sur la couleur."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence

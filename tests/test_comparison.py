@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.partie2 import comparison
+from src import comparison
 
 
 def _aligned(n_per_class=25, classes=("a", "b", "c"), seed=0):

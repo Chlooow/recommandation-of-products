@@ -1,6 +1,4 @@
 """Analyses de la partie 3 : calcule les données des figures (le tracé est dans `viz.py`).
-
-Rien ici n'apprend quoi que ce soit : les fonctions lisent des matrices déjà calculées.
 """
 
 from __future__ import annotations
@@ -11,7 +9,7 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 
-from src.partie2.comparison import center_embeddings
+from src.comparison import center_embeddings
 
 __all__ = ["intra_inter_similarities", "word_neighborhood_coords"]
 

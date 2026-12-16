@@ -1,12 +1,4 @@
 """Sauvegarde et rechargement des embeddings : un .npy par descripteur, même liste d'URL.
-
-Chaque descripteur écrit `<nom>.npy` (matrice float32, une ligne par URL, dans l'ordre de la
-liste d'URL) et `<nom>.json` (métadonnées et empreinte de la liste d'URL). Le JSON est écrit en
-dernier : s'il existe, le .npy est complet.
-
-Le cache repose sur le NOM : si le modèle ou ses poids changent (nouveau checkpoint, autre
-version de poids), il faut un nouveau nom ou `force=True`, sinon d'anciens embeddings seraient
-relus.
 """
 
 from __future__ import annotations

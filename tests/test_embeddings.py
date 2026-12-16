@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pytest
 
-from src.partie2 import embeddings
+from src import embeddings
 
 URLS = ["u1", "u2", "u3"]
 

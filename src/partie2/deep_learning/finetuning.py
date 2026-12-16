@@ -1,3 +1,6 @@
+"""Descripteurs basés sur le deep learning : fine-tuning et sonde linéaire.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -28,7 +31,7 @@ from src.config import (
     MODEL_INPUT_SIZE,
     SEED,
 )
-from src.image_transforms import make_augmentation, make_transform
+from src.partie2.image_transforms import make_augmentation, make_transform
 from src.partie2.base import l2_normalize
 from src.partie2.deep_learning.pretrained import TorchvisionExtractor
 

@@ -12,7 +12,7 @@ from PIL import Image
 from torch import nn
 from torchvision import models
 
-from src.image_transforms import make_transform
+from src.partie2.image_transforms import make_transform
 from src.partie2.base import l2_normalize
 
 __all__ = ["CLIPImageExtractor", "TorchvisionExtractor"]

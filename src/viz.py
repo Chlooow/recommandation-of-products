@@ -11,7 +11,7 @@ from PIL import Image
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 from matplotlib.patches import Patch
-from src.partie2.comparison import nearest_neighbors
+from src.comparison import nearest_neighbors
 
 __all__ = [
     "plot_box_by",

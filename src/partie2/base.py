@@ -18,7 +18,6 @@ class FeatureExtractor(Protocol):
         """Retourne une matrice (len(paths), dim), lignes normalisées L2."""
         ...
 
-
 def l2_normalize(matrix: np.ndarray, eps: float = 1e-12) -> np.ndarray:
     """Normalise chaque ligne en norme L2. Une ligne nulle reste nulle."""
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)

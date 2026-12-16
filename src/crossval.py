@@ -1,21 +1,4 @@
 """Validation croisée en plis groupés, commune aux parties 2 (images) et 3 (texte).
-
-Pourquoi : un split fixe (une seule partition, une seule graine) donne une évaluation qui dépend
-de ce découpage, et les petites classes n'ont que 6 à 10 exemples en validation. Ici, les
-offres de train + validation sont réparties en `n_splits` plis ; chaque pli sert à son tour
-d'évaluation, tout ce qui s'apprend (centrage, vocabulaire, IDF, Word2Vec...) l'étant sur les
-autres plis. Le split de test n'est jamais touché.
-
-Règles anti-fuite :
-- le pli se décide par `group_id` (variantes d'un même produit et images partagées ensemble) ;
-- stratification par classe (`StratifiedGroupKFold`, comme `splits.assign_splits`) ;
-- les métriques sont celles de `comparison.py`, appelées sur une vue du tableau où le pli
-  évalué est « val », les autres plis « train » et le test reste « test ».
-
-ATTENTION : n'y passer que des descripteurs qui n'ont pas vu les étiquettes de ces lignes
-(HSV, LBP, Gabor, HOG, ResNet50 / EfficientNet / CLIP gelés, tous les descripteurs texte). Le CNN
-from scratch et le ResNet50 fine-tuné ont été entraînés sur le train du split fixe, qui recouvre
-des plis évalués ici : leurs scores seraient gonflés. Il faudrait les réentraîner pli par pli.
 """
 
 from __future__ import annotations
@@ -31,7 +14,7 @@ from scipy import sparse
 from sklearn.model_selection import StratifiedGroupKFold
 
 from src.config import DATA_INTERIM, SEED
-from src.partie2 import comparison
+from src import comparison
 
 __all__ = [
     "FOLDS_FILE",

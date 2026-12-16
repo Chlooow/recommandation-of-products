@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from scipy import sparse
 
-from src.partie2 import crossval
+from src import crossval
 
 
 def _table(n_groups=60, per_group=2, seed=0):

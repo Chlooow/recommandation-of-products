@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from scipy import sparse
 
-from src.partie2 import comparison
+from src import comparison
 from src.partie3 import text_features as tf
 
 TRAIN = [

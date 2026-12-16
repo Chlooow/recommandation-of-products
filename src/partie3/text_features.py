@@ -1,10 +1,4 @@
 """Descripteurs textuels : Bag-of-Words, TF-IDF (mots, caractères), modèle de phrases, CLIP texte, word vectors.
-
-Interface commune : `encoder.fit(textes)` puis `encoder.transform(textes)`. Les encodeurs
-pré-entraînés (phrases, CLIP) n'apprennent rien dans `fit`. Les encodeurs appris sur le corpus
-(TF-IDF, Word2Vec/fastText) ne doivent voir QUE le train : utiliser `encode_with_train_fit`.
-Les dépendances lourdes (sentence-transformers, transformers, gensim) sont importées à la
-demande, pour que le reste du projet fonctionne sans elles.
 """
 
 from __future__ import annotations
