@@ -1,0 +1,2 @@
+descripteur,variante,dim,n_images,n_intra,n_inter,dist_intra,dist_inter,auc,auc_lo,auc_hi
+resnet50_ft,centered,2048,373,6361,63005,0.8267682194709778,1.0168399810791016,0.7625703404683835,0.7293111254806348,0.7950465800247776
