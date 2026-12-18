@@ -1,5 +1,3 @@
-"""Tests de src/partie2/splits.py sur des données synthétiques."""
-
 from __future__ import annotations
 
 import numpy as np
@@ -8,11 +6,9 @@ import pytest
 
 from src.partie2 import splits
 
-
 def test_normalize_text_strips_accents_and_punctuation():
     assert splits.normalize_text("Aloé  Locks • Shampoing") == "aloe locks shampoing"
     assert splits.normalize_text(float("nan")) == ""
-
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
@@ -28,11 +24,9 @@ def test_normalize_text_strips_accents_and_punctuation():
 def test_strip_size(raw, expected):
     assert splits.strip_size(raw) == expected
 
-
 def test_product_key_without_name_links_nothing():
     assert splits.product_key("Brand", None) is None
     assert splits.product_key("Brand", "Gel 2oz") == splits.product_key("Brand", "Gel")
-
 
 def test_build_groups_is_transitive_and_ignores_missing_keys():
     keys = pd.DataFrame(
@@ -46,7 +40,6 @@ def test_build_groups_is_transitive_and_ignores_missing_keys():
     assert groups[3] != groups[4]  # deux clés manquantes ne relient rien
     assert len(set(groups)) == 3
 
-
 def test_group_label_table_flags_conflicts_rare_and_excluded_classes():
     groups = np.array([0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9])
     labels = ["A", "A", "A", "A", "B", "B", "B", "B", "Unclassified", "R", None]
@@ -59,14 +52,12 @@ def test_group_label_table_flags_conflicts_rare_and_excluded_classes():
     expected = [True, True, True, False, True, True, True, False, False, False]
     assert table["trainable"].tolist() == expected
 
-
 def _stratified_rows(n_groups=200):
     rng = np.random.default_rng(0)
     sizes = rng.integers(1, 4, size=n_groups)
     groups = np.repeat(np.arange(n_groups), sizes)
     strata = np.where(groups % 2 == 0, "A", "B")
     return groups, strata
-
 
 def test_assign_splits_never_splits_a_group_and_is_deterministic():
     groups, strata = _stratified_rows()
@@ -84,14 +75,12 @@ def test_assign_splits_never_splits_a_group_and_is_deterministic():
     for stratum in ("A", "B"):  # chaque strate est présente dans chaque split
         assert set(first[strata == stratum]) == set(splits.SPLIT_NAMES)
 
-
 def test_assign_splits_rejects_ratios_that_do_not_fit_the_buckets():
     groups, strata = _stratified_rows(60)
     with pytest.raises(ValueError):
         splits.assign_splits(groups, strata, ratios=(0.7, 0.2, 0.2))  # somme != 1
     with pytest.raises(ValueError):
         splits.assign_splits(groups, strata, ratios=(0.72, 0.14, 0.14))  # pas multiples de 5 %
-
 
 def _make_catalog(tmp_path, n_per_class=40):
     rows = []
@@ -126,7 +115,6 @@ def _make_catalog(tmp_path, n_per_class=40):
     df.loc[len(df)] = ["Brand", "Sans image", None, "p/none", "Gel"]  # image_url manquante
     return df, lambda url: tmp_path / f"{url}.jpg"
 
-
 def test_build_split_table_end_to_end(tmp_path):
     df, path_for = _make_catalog(tmp_path)
     table = splits.build_split_table(
@@ -144,12 +132,10 @@ def test_build_split_table_end_to_end(tmp_path):
     assert not table.loc[table["label"] == "Co-wash", "trainable"].any()
     assert table.loc[table["label"] == "Shampoo", "trainable"].all()
 
-
 def test_validate_split_detects_a_leaking_group():
     table = pd.DataFrame({"group_id": [0, 0, 1], "split": ["train", "test", "val"]})
     with pytest.raises(ValueError):
         splits.validate_split(table)
-
 
 def test_save_and_load_round_trip(tmp_path):
     df, path_for = _make_catalog(tmp_path)

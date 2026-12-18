@@ -6,7 +6,6 @@ import pytest
 
 from src import comparison
 
-
 def _aligned(n_per_class=25, classes=("a", "b", "c"), seed=0):
     """Table alignée : train / val par image, un groupe distinct par image."""
     rng = np.random.default_rng(seed)
@@ -21,10 +20,8 @@ def _aligned(n_per_class=25, classes=("a", "b", "c"), seed=0):
         }
     )
 
-
 def _normalize(x):
     return x / np.linalg.norm(x, axis=1, keepdims=True)
-
 
 def _separated(aligned, seed=1, dim=8):
     rng = np.random.default_rng(seed)
@@ -35,7 +32,6 @@ def _separated(aligned, seed=1, dim=8):
 
 def _random(aligned, seed=2, dim=8):
     return _normalize(np.random.default_rng(seed).normal(size=(len(aligned), dim)))
-
 
 def test_separated_descriptor_scores_high_and_random_near_chance():
     aligned = _aligned(n_per_class=40)
@@ -49,7 +45,6 @@ def test_separated_descriptor_scores_high_and_random_near_chance():
     assert out.loc["good", "auc"] > 0.95
     assert 0.4 < out.loc["noise", "auc"] < 0.6
     assert out.loc["good", "dist_intra"] < out.loc["good", "dist_inter"]
-
 
 def test_same_group_pairs_are_excluded():
     """Des quasi-doublons (même groupe, mêmes vecteurs) ne doivent pas gonfler l'AUC."""
@@ -69,7 +64,6 @@ def test_same_group_pairs_are_excluded():
     ).iloc[0]
     assert inflated["auc"] > out["auc"]
 
-
 def test_only_requested_split_is_used():
     aligned = _aligned(n_per_class=30)
     x = _separated(aligned)
@@ -86,7 +80,6 @@ def test_only_requested_split_is_used():
     assert first["auc"] == pytest.approx(second["auc"])
     assert first["n_images"] == int((aligned["split"] == "val").sum())
 
-
 def test_centering_uses_train_rows_only_and_normalizes():
     aligned = _aligned()
     x = _separated(aligned) + 3.0  # forte composante commune
@@ -100,7 +93,6 @@ def test_centering_uses_train_rows_only_and_normalizes():
     assert np.allclose(mean_before, mean_after)
     assert np.allclose(centered[train], comparison.center_embeddings(shifted, train)[train])
 
-
 def test_centering_changes_a_compressed_descriptor():
     aligned = _aligned(n_per_class=40)
     x = _normalize(_separated(aligned) * 0.3 + 5.0)  # tous les vecteurs dans un même cône
@@ -109,7 +101,6 @@ def test_centering_changes_a_compressed_descriptor():
     ).set_index("variante")
     assert out.loc["centered", "dist_intra"] > out.loc["raw", "dist_intra"]  # échelle étalée
     assert out.loc["centered", "auc"] >= out.loc["raw", "auc"] - 1e-9
-
 
 def test_bootstrap_interval_is_reproducible_and_brackets_estimate():
     aligned = _aligned(n_per_class=40)
@@ -124,10 +115,8 @@ def test_bootstrap_interval_is_reproducible_and_brackets_estimate():
     assert first["auc_lo"] <= first["auc"] <= first["auc_hi"] + 1e-9
     assert 0.0 <= first["auc_lo"] <= first["auc_hi"] <= 1.0
 
-
 def test_per_class_reports_support_and_nan_for_tiny_class():
     aligned = _aligned(n_per_class=30, classes=("a", "b", "c"))
-    # classe « rare » : une seule image de validation
     rare = aligned.index[aligned["label"] == "c"]
     aligned.loc[rare, "split"] = "train"
     aligned.loc[rare[0], "split"] = "val"
@@ -139,7 +128,6 @@ def test_per_class_reports_support_and_nan_for_tiny_class():
     assert by_class.loc["a", "support"] == int(
         ((aligned["label"] == "a") & (aligned["split"] == "val")).sum()
     )
-
 
 def test_input_validation():
     aligned = _aligned()
@@ -153,7 +141,6 @@ def test_input_validation():
     with pytest.raises(ValueError, match="Aucune image"):
         comparison.compare_descriptors({"x": x}, aligned, seed=0, population="test")
 
-
 def test_pick_queries_is_reproducible_one_per_class_and_skips_small_classes():
     aligned = _aligned(n_per_class=40, classes=("a", "b", "c"))
     rare = aligned.index[aligned["label"] == "c"]
@@ -166,7 +153,6 @@ def test_pick_queries_is_reproducible_one_per_class_and_skips_small_classes():
     chosen = aligned.loc[first["index"]]
     assert (chosen["split"] == "val").all()
     assert list(chosen["label"]) == list(first["classe"])
-
 
 def test_nearest_neighbors_excludes_same_group_and_other_splits():
     aligned = _aligned(n_per_class=20)

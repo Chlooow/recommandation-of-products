@@ -15,6 +15,8 @@ TRAIN = [
     "shampoo clarifying",
 ]
 
+BOW_TRAIN = ["Curl cream for dry hair", "Leave-in conditioner", "Crème de boucles", "gel for strong hold", "shampoo clarifying"]
+
 
 def test_build_texts_joins_lowercases_and_handles_missing():
     table = pd.DataFrame({"name": ["Curl CREAM", "Gel"], "description": ["Soft", None]})
@@ -23,7 +25,6 @@ def test_build_texts_joins_lowercases_and_handles_missing():
     assert tf.build_texts(table, ("name",), lowercase=False)[0] == "Curl CREAM"
     with pytest.raises(ValueError, match="Colonnes absentes"):
         tf.build_texts(table, ("titre",))
-
 
 def test_tfidf_is_sparse_l2_normalized_and_learns_vocabulary_from_train_only():
     texts = TRAIN + ["unseenword only in validation"]
@@ -36,13 +37,11 @@ def test_tfidf_is_sparse_l2_normalized_and_learns_vocabulary_from_train_only():
     assert np.allclose(norms[:4], 1.0, atol=1e-5)
     assert norms[4] > 0  # « in » est connu du train : le texte de validation n'est pas vide
 
-
 def test_tfidf_char_ngrams_tolerate_plural():
     encoder = tf.TfidfEncoder("tfidf_char", analyzer="char_wb", ngram_range=(3, 5), min_df=1)
     encoder.fit(["curl cream", "gel hold"])
     a, b, c = encoder.transform(["cream", "creams", "gel"])
     assert (a @ b.T).toarray()[0, 0] > (a @ c.T).toarray()[0, 0]
-
 
 def test_encode_with_train_fit_validates_inputs():
     encoder = tf.TfidfEncoder("t", min_df=1)
@@ -50,7 +49,6 @@ def test_encode_with_train_fit_validates_inputs():
         tf.encode_with_train_fit(encoder, ["a", "b"], np.array([True]))
     with pytest.raises(ValueError, match="Aucune ligne"):
         tf.encode_with_train_fit(encoder, ["a", "b"], np.array([False, False]))
-
 
 def test_word_vectors_reproducible_and_zero_vector_without_known_word():
     pytest.importorskip("gensim")
@@ -62,7 +60,6 @@ def test_word_vectors_reproducible_and_zero_vector_without_known_word():
     assert np.allclose(first[4], 0.0)
     with pytest.raises(ValueError, match="Type inconnu"):
         tf.WordVectorEncoder("glove")
-
 
 def test_comparison_accepts_sparse_raw_and_rejects_centering():
     rng = np.random.default_rng(0)
@@ -92,10 +89,6 @@ def test_comparison_accepts_sparse_raw_and_rejects_centering():
     assert len(comparison.nearest_neighbors(csr, aligned, query, k=3)) == 3
     with pytest.raises(ValueError, match="creuse"):
         comparison.compare_descriptors({"x": csr}, aligned, seed=0, variants=("centered",))
-
-
-BOW_TRAIN = ["Curl cream for dry hair", "Leave-in conditioner", "Crème de boucles", "gel for strong hold", "shampoo clarifying"]
-
 
 def test_bow_counts_l2_and_vocab_from_train_only():
     texts = BOW_TRAIN + ["unseenword only"]
@@ -135,7 +128,6 @@ def test_stop_words_invalid_and_stoplist_has_no_accents():
     with pytest.raises(ValueError, match="stop_words inconnu"):
         tf.BagOfWordsEncoder(stop_words="klingon")
     assert all(w.isascii() and w == w.lower() and len(w) > 1 for w in tf.BILINGUAL_STOP_WORDS)
-
 
 def test_sentence_encoder_adds_prefix_and_normalizes_output_type():
     class FakeModel:

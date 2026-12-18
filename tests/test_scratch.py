@@ -13,7 +13,6 @@ from src.partie2.deep_learning import scratch
 COLORS = {"Gel": (200, 30, 30), "Cream": (30, 200, 30), "Spray": (30, 30, 200)}
 PER_SPLIT = {"train": 18, "val": 6, "test": 6}
 
-
 def _make_dataset(tmp_path):
     """3 classes séparables par la couleur, bruitées ; 18 train / 6 val / 6 test par classe."""
     rng = np.random.default_rng(0)
@@ -30,7 +29,6 @@ def _make_dataset(tmp_path):
                 )
     return pd.DataFrame(rows), lambda url: tmp_path / f"{url}.png"
 
-
 def _small_config(**overrides):
     params = {
         "image_size": 32,
@@ -44,7 +42,6 @@ def _small_config(**overrides):
     }
     return scratch.TrainConfig(**{**params, **overrides})
 
-
 @pytest.mark.parametrize("arch", scratch.ARCHS)
 def test_embedding_net_shapes(arch):
     net = scratch.EmbeddingNet(arch, n_classes=4, embed_dim=8, dropout=0.0)
@@ -52,11 +49,9 @@ def test_embedding_net_shapes(arch):
     assert net(images).shape == (2, 4)
     assert net.embedding(images).shape == (2, 8)
 
-
 def test_embedding_net_rejects_unknown_architecture():
     with pytest.raises(ValueError):
         scratch.EmbeddingNet("vit", n_classes=4, embed_dim=8, dropout=0.0)
-
 
 def test_class_weights_are_inverse_to_frequency():
     weights = scratch.class_weights([0, 0, 0, 1], n_classes=2)
@@ -64,13 +59,11 @@ def test_class_weights_are_inverse_to_frequency():
     with pytest.raises(ValueError):
         scratch.class_weights([0, 0], n_classes=2)  # la classe 1 n'a aucun exemple
 
-
 def test_compute_mean_std_on_a_solid_image(tmp_path):
     Image.new("RGB", (20, 20), (255, 0, 0)).save(tmp_path / "red.png")
     mean, std = scratch.compute_mean_std([tmp_path / "red.png"], size=8)
     assert mean == pytest.approx([1.0, 0.0, 0.0])
     assert min(std) >= 1e-6  # borné, jamais nul
-
 
 def test_select_split_keeps_trainable_rows_once_per_url():
     table = pd.DataFrame(
@@ -84,7 +77,6 @@ def test_select_split_keeps_trainable_rows_once_per_url():
     paths, labels = scratch.select_split(table, "train", ["Cream", "Gel"], lambda u: f"{u}.png")
     assert [p.name for p in paths] == ["a.png"]  # doublon retiré, non entraînable et NaN écartés
     assert labels.tolist() == [1]
-
 
 def test_train_learns_then_extracts_and_evaluates(tmp_path):
     table, path_for = _make_dataset(tmp_path)
@@ -107,7 +99,6 @@ def test_train_learns_then_extracts_and_evaluates(tmp_path):
     report = scratch.evaluate(checkpoint, table, path_for, split="test")
     assert report.loc[list(COLORS), "support"].sum() == PER_SPLIT["test"] * len(COLORS)
     assert report.loc["accuracy", "f1-score"] > 0.8
-
 
 def test_train_is_reproducible_with_the_same_seed(tmp_path):
     table, path_for = _make_dataset(tmp_path)

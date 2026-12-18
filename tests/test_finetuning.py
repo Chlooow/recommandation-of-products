@@ -6,7 +6,6 @@ from PIL import Image
 
 from src.partie2.deep_learning import finetuning
 
-
 def _make_data(n_per_class: int = 30, seed: int = 0):
     """3 classes bien séparées en 8 dimensions, split 60 % train / 40 % val."""
     rng = np.random.default_rng(seed)
@@ -18,7 +17,6 @@ def _make_data(n_per_class: int = 30, seed: int = 0):
     table = pd.DataFrame({"image_url": urls, "label": labels, "split": split, "trainable": True})
     return x, urls, table
 
-
 def test_align_labels_follows_url_order():
     _, urls, table = _make_data()
     shuffled = list(reversed(urls))
@@ -26,13 +24,11 @@ def test_align_labels_follows_url_order():
     expected = table.set_index("image_url").loc[shuffled, "label"].to_numpy()
     assert aligned["label"].to_numpy().tolist() == expected.tolist()
 
-
 def test_align_labels_marks_missing_urls_untrainable():
     _, urls, table = _make_data()
     aligned = finetuning.align_labels(table.iloc[:-5], urls)
     assert not aligned["trainable"].iloc[-5:].any()
     assert aligned["trainable"].iloc[:-5].all()
-
 
 def test_align_labels_untrainable_if_any_row_of_image_untrainable():
     table = pd.DataFrame(
@@ -44,7 +40,6 @@ def test_align_labels_untrainable_if_any_row_of_image_untrainable():
         }
     )
     assert not finetuning.align_labels(table, ["x"])["trainable"].iloc[0]
-
 
 def test_align_labels_rejects_image_in_two_splits():
     table = pd.DataFrame(
@@ -58,7 +53,6 @@ def test_align_labels_rejects_image_in_two_splits():
     with pytest.raises(ValueError, match="plusieurs splits"):
         finetuning.align_labels(table, ["x"])
 
-
 def test_linear_probe_separable_data():
     x, urls, table = _make_data()
     aligned = finetuning.align_labels(table, urls)
@@ -67,7 +61,6 @@ def test_linear_probe_separable_data():
     assert result.c in (0.1, 1.0)
     assert {"a", "b", "c"} <= set(result.report.index)
     assert result.report.loc["a", "support"] > 0
-
 
 def test_linear_probe_ignores_untrainable_rows():
     """Des lignes non entraînables (même mal étiquetées) équivalent à des lignes supprimées."""
@@ -83,7 +76,6 @@ def test_linear_probe_ignores_untrainable_rows():
     assert with_flagged.val_macro_f1 == pytest.approx(removed.val_macro_f1)
     assert np.allclose(with_flagged.model.coef_, removed.model.coef_)
 
-
 def test_linear_probe_never_reads_test_split():
     """Les lignes `test` ne doivent pas être utilisées : les supprimer ne change rien."""
     x, urls, table = _make_data()
@@ -94,7 +86,6 @@ def test_linear_probe_never_reads_test_split():
     without_test = finetuning.linear_probe(x[keep], aligned[keep], c_grid=(1.0,), seed=0)
     assert with_test.val_macro_f1 == pytest.approx(without_test.val_macro_f1)
 
-
 def test_linear_probe_is_reproducible():
     x, urls, table = _make_data()
     aligned = finetuning.align_labels(table, urls)
@@ -103,18 +94,15 @@ def test_linear_probe_is_reproducible():
     assert first.val_macro_f1 == second.val_macro_f1
     assert first.c == second.c
 
-
 def test_linear_probe_rejects_length_mismatch():
     x, urls, table = _make_data()
     aligned = finetuning.align_labels(table, urls)
     with pytest.raises(ValueError, match="même longueur"):
         finetuning.linear_probe(x[:-1], aligned, c_grid=(1.0,), seed=0)
 
-
 # --------------------------------------------------------------------------- fine-tuning
 
 SIZE = 64
-
 
 def _tiny_config(**overrides):
     base = {
@@ -128,7 +116,6 @@ def _tiny_config(**overrides):
     }
     return finetuning.FineTuneConfig(**{**base, **overrides})
 
-
 def test_only_unfrozen_blocks_and_head_are_trainable():
     model = finetuning.FineTuneNet(2, _tiny_config())
     trainable = {name.split(".")[0] for name, p in model.named_parameters() if p.requires_grad}
@@ -140,11 +127,9 @@ def test_only_unfrozen_blocks_and_head_are_trainable():
     }
     assert backbone_trainable == {"layer4"}
 
-
 def test_unknown_block_is_rejected():
     with pytest.raises(ValueError, match="Blocs inconnus"):
         finetuning.FineTuneNet(2, _tiny_config(unfreeze=("layer9",)))
-
 
 def test_frozen_batchnorm_stays_in_eval_mode_while_training():
     model = finetuning.FineTuneNet(2, _tiny_config())
@@ -154,7 +139,6 @@ def test_frozen_batchnorm_stays_in_eval_mode_while_training():
     assert not model.backbone.layer3[0].bn1.training
     assert model.backbone.layer4[0].bn1.training
     assert model.head.training
-
 
 def test_training_step_changes_only_unfrozen_parameters_and_buffers():
     torch.manual_seed(0)
@@ -180,7 +164,6 @@ def test_training_step_changes_only_unfrozen_parameters_and_buffers():
         not torch.equal(before[k], after[k]) for k in before if k.startswith("backbone.layer4")
     )
 
-
 def _tiny_dataset(tmp_path, n_train=16, n_val=8, n_test=8):
     """Deux classes de couleurs différentes ; les images du test n'existent PAS sur disque."""
     rng = np.random.default_rng(0)
@@ -196,7 +179,6 @@ def _tiny_dataset(tmp_path, n_train=16, n_val=8, n_test=8):
                 Image.fromarray(pixels.astype("uint8")).save(tmp_path / f"{url}.png")
     return pd.DataFrame(rows), lambda url: tmp_path / f"{url}.png"
 
-
 def test_finetune_runs_never_reads_test_and_writes_outputs(tmp_path):
     table, path_for = _tiny_dataset(tmp_path)
     history, ckpt = finetuning.finetune(
@@ -210,7 +192,6 @@ def test_finetune_runs_never_reads_test_and_writes_outputs(tmp_path):
     assert saved["classes"] == ["a", "b"]
     assert 1 <= saved["best_epoch"] <= 2
 
-
 def test_evaluate_and_extractor_from_checkpoint(tmp_path):
     table, path_for = _tiny_dataset(tmp_path)
     _, ckpt = finetuning.finetune(
@@ -222,7 +203,6 @@ def test_evaluate_and_extractor_from_checkpoint(tmp_path):
     embeddings = finetuning.FineTunedExtractor(ckpt, device="cpu").extract(paths)
     assert embeddings.shape == (4, 2048)
     assert np.allclose(np.linalg.norm(embeddings, axis=1), 1.0, atol=1e-5)
-
 
 def test_finetune_is_reproducible(tmp_path):
     table, path_for = _tiny_dataset(tmp_path)

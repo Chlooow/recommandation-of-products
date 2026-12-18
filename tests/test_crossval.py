@@ -5,7 +5,6 @@ from scipy import sparse
 
 from src import crossval
 
-
 def _table(n_groups=60, per_group=2, seed=0):
     rng = np.random.default_rng(seed)
     labels = np.array(["a", "b", "c"])
@@ -18,7 +17,6 @@ def _table(n_groups=60, per_group=2, seed=0):
             rows.append((g, label if trainable else None, trainable, split))
     return pd.DataFrame(rows, columns=["group_id", "label", "trainable", "split"])
 
-
 def test_make_folds_one_fold_per_group_and_test_excluded():
     table = _table()
     folds = crossval.make_folds(table, n_splits=4, seed=1)
@@ -27,14 +25,12 @@ def test_make_folds_one_fold_per_group_and_test_excluded():
     assert set(folds["group_id"]) == pool_groups  # le test n'a aucun pli
     assert sorted(folds["fold"].unique()) == [0, 1, 2, 3]
 
-
 def test_make_folds_is_deterministic_and_seed_dependent():
     table = _table()
     a = crossval.make_folds(table, n_splits=4, seed=1)
     b = crossval.make_folds(table, n_splits=4, seed=1)
     c = crossval.make_folds(table, n_splits=4, seed=2)
     assert a.equals(b) and not a["fold"].equals(c["fold"])
-
 
 def test_make_folds_stratified_every_class_in_every_fold():
     table = _table()
@@ -43,16 +39,14 @@ def test_make_folds_stratified_every_class_in_every_fold():
     merged = merged[merged["trainable"]]
     assert (merged.groupby("fold")["label"].nunique() == 3).all()
 
-
 def test_make_folds_rejects_group_split_across_splits_and_missing_columns():
     table = _table()
-    table.loc[0, "split"] = "val"  # le groupe 0 a une ligne train... et une ligne val
+    table.loc[0, "split"] = "val"  # le groupe 0 a une ligne train et une ligne val
     table.loc[1, "split"] = "train"
     with pytest.raises(ValueError, match="plusieurs splits"):
         crossval.make_folds(table)
     with pytest.raises(ValueError, match="manquantes"):
         crossval.make_folds(table.drop(columns=["label"]))
-
 
 def test_fold_view_roles_and_test_untouched():
     table = _table()
@@ -63,7 +57,6 @@ def test_fold_view_roles_and_test_untouched():
     assert (view.loc[(row_fold != 2) & row_fold.notna(), "split"] == "train").all()
     assert (view.loc[row_fold.isna(), "split"] == "test").all()  # test jamais utilisé
     assert table["split"].isin(["train", "val", "test"]).all() and "val" in set(table["split"])  # original intact
-
 
 def test_cross_validate_frozen_and_builder_masks():
     table = _table()
@@ -88,7 +81,6 @@ def test_cross_validate_frozen_and_builder_masks():
     frozen = crossval.cross_validate({"fake": x}, table, folds, variants=("raw",), k=3)
     assert frozen.auc["fold"].nunique() == 4
 
-
 def test_cross_validate_sparse_raw_only():
     table = _table()
     folds = crossval.make_folds(table, n_splits=4, seed=1)
@@ -100,7 +92,6 @@ def test_cross_validate_sparse_raw_only():
     seen = set(zip(mixed.auc["descripteur"], mixed.auc["variante"]))
     assert seen == {("sp", "raw"), ("de", "raw"), ("de", "centered")}
     assert mixed.auc["fold"].nunique() == 4
-
 
 def test_summarize_folds_and_pool_per_class():
     auc = pd.DataFrame(
@@ -117,7 +108,6 @@ def test_summarize_folds_and_pool_per_class():
     pooled = crossval.pool_per_class(per_class).iloc[0]
     assert pooled["support"] == 16 and pooled["n_plis_valides"] == 2
     assert pooled["auc"] == pytest.approx((0.5 * 10 + 0.9 * 30) / 40)
-
 
 def test_save_and_load_folds_roundtrip(tmp_path):
     folds = crossval.make_folds(_table(), n_splits=4, seed=1)
