@@ -117,16 +117,3 @@ Depuis la racine du projet :
 ```bash
 streamlit run curlfind/app.py
 ```
-
-## Limites connues
-
-- Les recommandations sont fondées sur une similarité de contenu
-  (texte/image), pas sur un diagnostic capillaire ni un historique d'achats.
-- Les produits dont `hair_texture`/`hair_needs` sont `unknown` sont exclus
-  des filtres par texture/besoin : ils ne sont donc jamais recommandés
-  lorsqu'un filtre est actif, par prudence plutôt que par défaut technique.
-- Dans le questionnaire de profil, la requête texte est construite par
-  simple concaténation (problématique + texture + besoin), sans pondération
-  explicite entre les champs : un terme de vocabulaire contrôlé (ex. un
-  besoin capillaire) peut dominer une formulation libre (la problématique)
-  si ce terme correspond plus directement au vocabulaire du catalogue.
