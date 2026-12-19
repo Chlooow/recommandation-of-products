@@ -20,11 +20,11 @@ from curlfind.common import (
     get_theme_colors,
     inject_css,
 )
-from curlfind.pages.about import render_about
-from curlfind.pages.catalog import render_catalog
-from curlfind.pages.discover import render_discover
-from curlfind.pages.home import render_home
-from curlfind.pages.profile import render_profile
+from curlfind.screens.about import render_about
+from curlfind.screens.catalog import render_catalog
+from curlfind.screens.discover import render_discover
+from curlfind.screens.home import render_home
+from curlfind.screens.profile import render_profile
 
 st.set_page_config(
     page_title="CURLFIND | Haircare discovery",
