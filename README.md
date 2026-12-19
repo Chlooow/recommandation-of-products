@@ -1,11 +1,14 @@
 # CURLFIND : recommandation multimodale de produits capillaires
 
+<img width="927" height="383" alt="Capture d&#39;écran 2026-12-19 012322" src="https://github.com/user-attachments/assets/954b3cd5-ab31-4dba-b491-669dd29d4812" />
+
 Système de recommandation multimodal pour produits de soin capillaire (cheveux
 texturés, ondulés, bouclés, crépus). Le projet permet de retrouver des
 produits à partir d'une image, d'un texte, ou des deux combinés, et expose
 une application Streamlit de démonstration.
 
-Projet réalisé dans le cadre du M2 Big Data, Université Paris 8.
+## Demos
+https://drive.google.com/drive/folders/1f9aKSWAdGx3XhBAbxtGksFwTRmH1I4OJ?usp=sharing
 
 ## Architecture
 
