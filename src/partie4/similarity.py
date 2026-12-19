@@ -1,17 +1,4 @@
 """Moteur de similarité pour la plateforme de recommandation (partie 4).
-
-Trois modes de recherche, tous construits sur les embeddings déjà calculés en
-partie 2 (image) et partie 3 (texte) :
-  - recherche par image  : ResNet50 fine-tuné (`resnet50_ft`)
-  - recherche par texte  : e5-small sur `name + description`
-  - recherche combinée   : fusion pondérée des deux similarités (late fusion)
-
-Les embeddings image sont indexés par `image_url` (plusieurs produits peuvent
-partager la même image : cf. notebook 03, 2642 produits pour 2599 URL
-uniques). Les embeddings texte sont indexés par `product_url` (un par
-produit). Le dédoublonnage des résultats se fait sur `image_url` : si deux
-produits partagent exactement la même photo, un seul est gardé dans le top k,
-l'autre est remplacé par le suivant.
 """
 
 from __future__ import annotations
@@ -186,6 +173,17 @@ def search_by_image(
     scores = index.image_vectors @ query_vector
     return _topk(scores, index, k, exclude=product_pos, dedupe=dedupe, mask=mask)
 
+def _normalize_scores(scores: np.ndarray) -> np.ndarray:
+    """Ramène un vecteur de scores à [0, 1] (min-max sur le catalogue entier pour
+    cette requête), pour que deux modalités à des échelles différentes (ex. cosinus
+    e5 très resserrés vs cosinus ResNet50 plus étalés) pèsent réellement à parts
+    égales dans une fusion pondérée par alpha. Sans ça, alpha=0.5 ne donne pas
+    un poids égal aux deux modalités, seulement un poids égal à leurs coefficients.
+    """
+    lo, hi = float(scores.min()), float(scores.max())
+    if hi - lo < 1e-12:
+        return np.full_like(scores, 0.5)
+    return (scores - lo) / (hi - lo)
 
 def search_combined(
     index: ProductIndex,
@@ -222,5 +220,6 @@ def search_combined(
         image_scores = np.zeros_like(text_scores)  # pas d'image : la requête retombe sur le texte seul
         alpha = 0.0
 
-    scores = alpha * image_scores + (1 - alpha) * text_scores
+    #scores = alpha * image_scores + (1 - alpha) * text_scores
+    scores = alpha * _normalize_scores(image_scores) + (1 - alpha) * _normalize_scores(text_scores)
     return _topk(scores, index, k, exclude=product_pos, dedupe=dedupe, mask=mask)
