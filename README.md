@@ -8,6 +8,8 @@ produits à partir d'une image, d'un texte, ou des deux combinés, et expose
 une application Streamlit de démonstration.
 
 ## Demos
+demo link : https://curlfind.streamlit.app/
+
 https://drive.google.com/drive/folders/1f9aKSWAdGx3XhBAbxtGksFwTRmH1I4OJ?usp=sharing
 
 ## Architecture
